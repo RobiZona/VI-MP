@@ -5,4 +5,5 @@
 //! that player and moves the states between the two (`bridge`). It runs on any computer on the PS5's network.
 
 pub mod bridge;
+pub mod companion;
 pub mod sxb1;

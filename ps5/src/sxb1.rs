@@ -217,6 +217,13 @@ fn put_text(b: &mut Vec<u8>, text: &str, max: usize) {
     b.extend_from_slice(&text.as_bytes()[..end]);
 }
 
+/// HELLO, as the PS5 sends it.
+pub fn hello(ms: u32) -> Vec<u8> {
+    let mut b = header(T_HELLO);
+    b.extend_from_slice(&ms.to_le_bytes());
+    b
+}
+
 pub fn knock() -> Vec<u8> {
     header(T_KNOCK)
 }

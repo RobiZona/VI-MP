@@ -203,6 +203,9 @@ fn chat_goes_both_ways_through_the_ps5_keyboard() {
     });
     let notes: Vec<String> = w.of_type(sxb1::T_NOTIFY).iter().map(|b| String::from_utf8_lossy(&b[3..3 + b[2] as usize]).into_owned()).collect();
     assert!(notes.iter().any(|n| n == "Pc: hola desde el PC"), "{notes:?}");
+    assert!(w.bridge.chat.iter().any(|n| n == "Pc: hola desde el PC"), "the companion page's chat: {:?}", w.bridge.chat);
+    // A line from the companion page reaches the PC too.
+    assert!(w.bridge.say("desde el celular"));
 
     // L1 + Right opens the keyboard (CMD CAPTURE with a title); what is typed is said in the chat.
     w.ps5_pad(pad::L1);
@@ -216,6 +219,7 @@ fn chat_goes_both_ways_through_the_ps5_keyboard() {
     w.run(500, |_| {});
     let lines: Vec<(u16, String, String)> = w.pc.blobs.iter().filter(|b| b.0 == blob::KIND_CHAT).filter_map(|b| blob::read_chat(&b.1)).collect();
     assert!(lines.iter().any(|l| l.1 == "Tester [PS5]" && l.2 == "hola [PC]"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.1 == "Tester [PS5]" && l.2 == "desde el celular"), "{lines:?}");
 }
 
 #[test]

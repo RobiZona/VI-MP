@@ -181,6 +181,8 @@ pub struct Bridge {
     pub cl: Client,
     /// The status line's text once joined (the server's address).
     pub label: String,
+    /// No server chosen yet: the status line is `label` alone, and nothing joins.
+    pub idle: bool,
     /// The program and the release it is of, said in HELLO_PLATFORM.
     pub program: String,
     said_hello: bool,
@@ -205,7 +207,12 @@ pub struct Bridge {
     to_ps5: VecDeque<Vec<u8>>,
     /// Lines for the log (`main.rs` prints them).
     pub log: Vec<String>,
+    /// The newest chat lines, for the companion page.
+    pub chat: VecDeque<String>,
 }
+
+/// Chat lines kept for the companion page.
+pub const CHAT_KEPT: usize = 50;
 
 impl Bridge {
     pub fn new(name: &str, key: Option<String>) -> Bridge {
@@ -214,6 +221,7 @@ impl Bridge {
         Bridge {
             cl,
             label: "VI:MP".into(),
+            idle: false,
             program: format!("vimp-ps5-bridge {}", vimp_proto::RELEASE),
             said_hello: false,
             state: None,
@@ -234,6 +242,7 @@ impl Bridge {
             last_status: 0,
             to_ps5: VecDeque::new(),
             log: Vec::new(),
+            chat: VecDeque::new(),
         }
     }
 
@@ -319,12 +328,7 @@ impl Bridge {
         }
         if now.saturating_sub(self.last_status) >= 1000 || self.last_status == 0 {
             self.last_status = now.max(1);
-            let line = match (&self.cl.refused, &self.cl.connecting, self.cl.id) {
-                (Some(r), _, _) => format!("Refused: {r}"),
-                (None, _, Some(_)) => self.label.clone(),
-                (None, Some(c), None) => c.replace('\n', " "),
-                (None, None, None) => format!("Joining {}...", self.label),
-            };
+            let line = if self.idle { self.label.clone() } else { self.status_line() };
             let rtt = self.cl.clock.rtt_ms.unwrap_or(0).saturating_mul(1000).min(u32::MAX as u64) as u32;
             let players = 1 + self.cl.remotes.values().filter(|r| r.kind == ENTITY_PLAYER).count();
             self.to_ps5.push_back(sxb1::status(self.cl.id.is_some(), self.cl.id.unwrap_or(0) as u32, rtt, players as u16, &line));
@@ -451,6 +455,10 @@ impl Bridge {
                 if let Some((from, name, line)) = blob::read_chat(&body) {
                     let text = if from == 0 || name.is_empty() { line } else { format!("{name}: {line}") };
                     self.to_ps5.push_back(sxb1::notify(&text, 6000));
+                    if self.chat.len() >= CHAT_KEPT {
+                        self.chat.pop_front();
+                    }
+                    self.chat.push_back(text);
                 }
             }
         }
@@ -532,6 +540,41 @@ impl Bridge {
         for net in gone {
             self.shown.remove(&net);
             out.push(sxb1::left(net as u32));
+        }
+    }
+
+    /// A chat line from the companion page. False: not joined yet.
+    pub fn say(&mut self, line: &str) -> bool {
+        let line = line.trim();
+        if self.cl.id.is_none() || line.is_empty() {
+            return false;
+        }
+        self.cl.send_blob(blob::KIND_CHAT, line.as_bytes());
+        true
+    }
+
+    /// The names of the other players.
+    pub fn players(&self) -> Vec<String> {
+        self.cl
+            .remotes
+            .values()
+            .filter(|r| r.kind == ENTITY_PLAYER)
+            .filter_map(|r| r.nodes.get(&NODE_IDENTITY).map(|n| String::from_utf8_lossy(&n.1).into_owned()))
+            .collect()
+    }
+
+    /// LEFT for every player the PS5 was shown (before this bridge goes to another server).
+    pub fn forget_all(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.shown).into_keys().map(|n| sxb1::left(n as u32)).collect()
+    }
+
+    /// The status line as the PS5 shows it.
+    pub fn status_line(&self) -> String {
+        match (&self.cl.refused, &self.cl.connecting, self.cl.id) {
+            (Some(r), _, _) => format!("Refused: {r}"),
+            (None, _, Some(_)) => self.label.clone(),
+            (None, Some(c), None) => c.replace('\n', " "),
+            (None, None, None) => format!("Joining {}...", self.label),
         }
     }
 

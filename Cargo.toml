@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["proto", "server", "bot", "cli", "ps5", "tools/netbench"]
+# Built only for the PS5 target (ps5/payload/build.sh).
+exclude = ["ps5/payload/ps5-std-rt"]
 
 [profile.release]
 opt-level = 3

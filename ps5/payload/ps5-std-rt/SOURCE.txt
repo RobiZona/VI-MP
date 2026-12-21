@@ -1,0 +1,3 @@
+ps5-std-rt, unchanged, from https://github.com/neokuze/ps5-rust (crates/ps5-std-rt)
+at commit 19a6ac08d22ca997f8938ab592dbe74751aa7e45. GPL-3.0-or-later (LICENSE beside this file).
+It lets Rust's FreeBSD std link and run as a PS5 payload; it is only built for the PS5 target (ps5/payload/build.sh).

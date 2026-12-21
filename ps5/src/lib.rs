@@ -6,4 +6,5 @@
 
 pub mod bridge;
 pub mod companion;
+pub mod servers;
 pub mod sxb1;

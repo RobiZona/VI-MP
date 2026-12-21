@@ -33,6 +33,9 @@ pub const T_LEFT: u8 = 5;
 pub const T_KNOCK: u8 = 6;
 /// u16 ms shown, u8 length, text: a notice in the game's feed.
 pub const T_NOTIFY: u8 = 8;
+/// A text panel drawn on the TV (`panel`): u8 surface, u16 serial, u8 part, u8 parts (0 hides it), u8 columns,
+/// u8 first row, u8 rows here, then each row: u8 band, u8 spans, each span u8 column, u8 tone, u8 length, text.
+pub const T_PANEL: u8 = 7;
 /// u8 kind, then the command's body.
 pub const T_CMD: u8 = 9;
 /// CMD: u8 on, u8 typing, then with typing u8 length and the keyboard's title (ASCII, at most 39). While on, the
@@ -253,6 +256,97 @@ pub fn left(id: u32) -> Vec<u8> {
     b
 }
 
+/// Where a panel is drawn.
+pub const SURFACE_BOX: u8 = 0;
+
+/// How a row of a panel is drawn.
+pub mod band {
+    pub const PLAIN: u8 = 0;
+    pub const TITLE: u8 = 1;
+    pub const SELECTED: u8 = 2;
+    pub const RULE: u8 = 3;
+    pub const HEAD: u8 = 4;
+}
+
+/// The colour of a span.
+pub mod tone {
+    pub const TEXT: u8 = 0;
+    pub const HEADING: u8 = 1;
+    pub const DIM: u8 = 2;
+    pub const VALUE: u8 = 3;
+    pub const GOOD: u8 = 4;
+    pub const WARN: u8 = 5;
+    pub const ACCENT: u8 = 6;
+}
+
+/// One piece of text in one column of a row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub column: u8,
+    pub tone: u8,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Row {
+    pub band: u8,
+    pub spans: Vec<Span>,
+}
+
+/// A panel's rows as datagrams of at most about 1100 bytes, all with the same serial. No rows: one datagram that
+/// hides the panel.
+pub fn panel(surface: u8, serial: u16, columns: u8, rows: &[Row]) -> Vec<Vec<u8>> {
+    const ROOM: usize = 1100;
+    let head = |part: u8, parts: u8, first: u8, n: u8| {
+        let mut b = header(T_PANEL);
+        b.push(surface);
+        b.extend_from_slice(&serial.to_le_bytes());
+        b.extend_from_slice(&[part, parts, columns, first, n]);
+        b
+    };
+    if rows.is_empty() {
+        return vec![head(0, 0, 0, 0)];
+    }
+    // Each row encoded once, then packed into parts.
+    let enc: Vec<Vec<u8>> = rows
+        .iter()
+        .take(255)
+        .map(|r| {
+            let mut b = vec![r.band, r.spans.len().min(255) as u8];
+            for sp in r.spans.iter().take(255) {
+                b.push(sp.column);
+                b.push(sp.tone);
+                put_text(&mut b, &sp.text, 120);
+            }
+            b
+        })
+        .collect();
+    let mut groups: Vec<(usize, usize)> = Vec::new(); // (first, count)
+    let (mut first, mut size) = (0usize, 0usize);
+    for (i, e) in enc.iter().enumerate() {
+        if i > first && size + e.len() > ROOM {
+            groups.push((first, i - first));
+            first = i;
+            size = 0;
+        }
+        size += e.len();
+    }
+    groups.push((first, enc.len() - first));
+    let parts = groups.len().min(255) as u8;
+    groups
+        .iter()
+        .take(255)
+        .enumerate()
+        .map(|(part, &(first, n))| {
+            let mut b = head(part as u8, parts, first as u8, n as u8);
+            for e in &enc[first..first + n] {
+                b.extend_from_slice(e);
+            }
+            b
+        })
+        .collect()
+}
+
 pub fn notify(text: &str, ms: u16) -> Vec<u8> {
     let mut b = header(T_NOTIFY);
     b.extend_from_slice(&ms.to_le_bytes());
@@ -286,6 +380,29 @@ pub fn read_text(b: &[u8]) -> Option<(bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_panel_is_split_into_parts() {
+        let rows: Vec<Row> = (0..40)
+            .map(|i| Row { band: band::PLAIN, spans: vec![Span { column: 0, tone: tone::TEXT, text: format!("{i:02} {}", "x".repeat(60)) }] })
+            .collect();
+        let parts = panel(SURFACE_BOX, 7, 1, &rows);
+        assert!(parts.len() >= 2);
+        let mut next = 0u8;
+        for (i, d) in parts.iter().enumerate() {
+            assert!(d.len() <= 1200);
+            let (t, b) = split(d).unwrap();
+            assert_eq!(t, T_PANEL);
+            assert_eq!((b[0], u16::from_le_bytes([b[1], b[2]]), b[3] as usize, b[4] as usize, b[5]), (0, 7, i, parts.len(), 1));
+            assert_eq!(b[6], next);
+            next += b[7];
+            // The first row of this part.
+            assert_eq!((b[8], b[9], b[10], b[11]), (band::PLAIN, 1, 0, tone::TEXT));
+            assert_eq!(&b[13..15], format!("{:02}", b[6]).as_bytes());
+        }
+        assert_eq!(next, 40);
+        assert_eq!(panel(SURFACE_BOX, 8, 1, &[])[0][9], 0);
+    }
 
     fn sample() -> State {
         State {

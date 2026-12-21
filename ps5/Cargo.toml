@@ -8,6 +8,19 @@ description = "Joins a VI:MP server for a player on a jailbroken PS5 and relays 
 
 [dependencies]
 vimp-proto = { path = "../proto" }
+# The public server list for the TV (HTTPS to masterlist.vimp.app): blocking, rustls with ring (small C that
+# builds with the PS5 SDK), Mozilla's roots built in (the PS5 has no certificate store a payload can read).
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde_json = "1"
 
 [dev-dependencies]
 vimp-server = { path = "../server" }
+
+# The PS5 build (ps5/payload/build.sh): Rust's FreeBSD std over the PS5 payload SDK.
+[target.'cfg(target_vendor = "sie")'.dependencies]
+ps5-std-rt = { path = "payload/ps5-std-rt" }
+
+[lints.rust]
+# The PS5 target (ps5/payload/x86_64-sie-ps5-std.json) is a custom one.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_vendor, values("sie"))'] }

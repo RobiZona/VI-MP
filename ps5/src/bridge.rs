@@ -199,6 +199,8 @@ pub struct Bridge {
     riding: Option<u16>,
     next_local: u16,
     pad: u32,
+    /// Buttons pressed since the program last took them (`take_presses`), for the server list on the TV.
+    presses: u32,
     typing: Option<u64>,
     typing_said: u64,
     shown: BTreeMap<u16, Shown>,
@@ -235,6 +237,7 @@ impl Bridge {
             riding: None,
             next_local: 1,
             pad: 0,
+            presses: 0,
             typing: None,
             typing_said: 0,
             shown: BTreeMap::new(),
@@ -275,6 +278,7 @@ impl Bridge {
                 let Some(p) = sxb1::read_pad(body) else { return false };
                 let pressed = p & !self.pad;
                 self.pad = p;
+                self.presses |= pressed;
                 // L1 + Right: the chat box and the PS5 keyboard.
                 if p & pad::L1 != 0 && pressed & pad::RIGHT != 0 && self.typing.is_none() && self.cl.id.is_some() {
                     self.typing = Some(now);
@@ -299,6 +303,11 @@ impl Bridge {
         }
         self.ps5_at = Some(now);
         true
+    }
+
+    /// Buttons pressed since the last call, and whether L1 is held now.
+    pub fn take_presses(&mut self) -> (u32, bool) {
+        (std::mem::take(&mut self.presses), self.pad & pad::L1 != 0)
     }
 
     pub fn tick(&mut self, now: u64) -> Out {

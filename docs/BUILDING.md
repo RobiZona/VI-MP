@@ -80,6 +80,7 @@ cargo test --release
 - **The submodule comes first.** The server's script tests read the example server in `server-data/`; without it
   they fail with missing files, not with a clear message.
 - On Linux, test the crates that build there: `cargo test --release -p vimp-proto -p vimp-server -p vimp-bot -p vimp-ps5-bridge`.
+- The PS5 bridge as a PS5 payload (an ELF), on Linux with the PS5 payload SDK: `ps5/payload/build.sh` ([PS5.md](PS5.md)).
 - The wire format exists twice, in `proto/` (Rust) and `client/wire.h` (C++). A change to one needs the other, and
   both have tests (`cargo test -p vimp-proto`, and `wire_test` in the client's CMake project).
 - A pull request runs `.github/workflows/test.yml`: the Linux tests above, `client/integrity_test.cpp` built with

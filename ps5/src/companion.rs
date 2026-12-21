@@ -226,8 +226,9 @@ async function servers() {
   try {
     const r = await fetch('https://masterlist.vimp.app/servers'); const j = await r.json();
     ul.replaceChildren(...j.servers.map((s) => {
+      s.addr = s.ip + ':' + s.port;
       const e = document.createElement('li'), d = document.createElement('div'), n = document.createElement('div'), m = document.createElement('div');
-      n.textContent = s.name; m.className = 'dim'; m.textContent = s.players + '/' + s.max + ' · ' + s.addr + (s.locked ? ' · password' : '');
+      n.textContent = s.name || s.addr; m.className = 'dim'; m.textContent = (s.players || 0) + '/' + (s.max_players || 0) + ' · ' + s.addr + (s.locked ? ' · password' : '');
       d.append(n, m);
       const b = document.createElement('button'); b.className = 'join'; b.textContent = 'Join';
       b.addEventListener('click', () => { const pw = s.locked ? (prompt('Password') || '') : ''; post('/join', 'addr=' + encodeURIComponent(s.addr) + '&pw=' + encodeURIComponent(pw)); });

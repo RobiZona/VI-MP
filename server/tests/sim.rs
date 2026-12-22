@@ -10,6 +10,8 @@ use vimp_server::{Config, Core, ScriptIn};
 
 #[path = "scenarios/actions.rs"]
 mod actions;
+#[path = "scenarios/props.rs"]
+mod props;
 #[path = "scenarios/snapshot_budget.rs"]
 mod snapshot_budget;
 

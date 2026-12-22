@@ -498,6 +498,93 @@ pub fn platform_name(platform: u8) -> &'static str {
     }
 }
 
+/// W13, props a script made for everyone (`CreateObject` with isNetwork true). 70 and 71 are taken by pending features.
+/// Client to server, after WELCOME (empty): "I share the props my scripts make for everyone, and show the others'".
+/// Server, in answer: `u8` how many props one player may share. Only then does a client send KIND_PROP_SET and
+/// KIND_PROP_GONE, and the server sends them only to a client that said this. Without it a prop stays in its own game.
+pub const KIND_HELLO_PROPS: u8 = 72;
+/// Client to server (`prop_set`): this prop of mine is there, new or moved. Server to client (`prop_shown`): this prop
+/// of that player's is near you, or moved.
+pub const KIND_PROP_SET: u8 = 73;
+/// Client to server (`u16 id`): this prop of mine is no more, or it is held by something. Server to client (`u16 owner`,
+/// `u16 id`): take it away (gone, out of your range, or its player left); with the receiver as the owner: refused, it
+/// may ask again later.
+pub const KIND_PROP_GONE: u8 = 74;
+
+/// The owner made it invisible.
+pub const PROP_HIDDEN: u8 = 1 << 0;
+/// The owner took its collision off.
+pub const PROP_NO_COLLISION: u8 = 1 << 1;
+
+/// A shared prop: `id` is its owner's own number for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Prop {
+    pub id: u16,
+    pub flags: u8,
+    /// The game's 64-bit model key.
+    pub model: u64,
+    pub pos: [f32; 3],
+    /// Radians, as GET_ENTITY_ROTATION gives them (order 2).
+    pub rot: [f32; 3],
+}
+
+/// Encodes KIND_PROP_SET from a client: `u16 id`, `u8 flags`, `u64 model`, `f32 x, y, z`, `f32` rotation x, y, z.
+pub fn prop_set(p: &Prop) -> Vec<u8> {
+    let mut v = Vec::with_capacity(35);
+    v.extend_from_slice(&p.id.to_le_bytes());
+    v.push(p.flags);
+    v.extend_from_slice(&p.model.to_le_bytes());
+    for c in p.pos.iter().chain(&p.rot) {
+        v.extend_from_slice(&c.to_le_bytes());
+    }
+    v
+}
+
+/// Decodes KIND_PROP_SET from a client. None: cut short, no model, or a number that is none.
+pub fn read_prop_set(b: &[u8]) -> Option<Prop> {
+    if b.len() < 35 {
+        return None;
+    }
+    let f = |i: usize| f32::from_le_bytes(b[11 + i * 4..15 + i * 4].try_into().unwrap());
+    let p = Prop {
+        id: u16::from_le_bytes([b[0], b[1]]),
+        flags: b[2],
+        model: u64::from_le_bytes(b[3..11].try_into().ok()?),
+        pos: [f(0), f(1), f(2)],
+        rot: [f(3), f(4), f(5)],
+    };
+    (p.model != 0 && p.pos.iter().chain(&p.rot).all(|c| c.is_finite())).then_some(p)
+}
+
+/// KIND_PROP_SET from the server: `u16 owner`, then as `prop_set`.
+pub fn prop_shown(owner: u16, p: &Prop) -> Vec<u8> {
+    let mut v = owner.to_le_bytes().to_vec();
+    v.extend(prop_set(p));
+    v
+}
+
+pub fn read_prop_shown(b: &[u8]) -> Option<(u16, Prop)> {
+    Some((u16::from_le_bytes([*b.first()?, *b.get(1)?]), read_prop_set(&b[2..])?))
+}
+
+/// KIND_PROP_GONE from a client.
+pub fn prop_gone(id: u16) -> Vec<u8> {
+    id.to_le_bytes().to_vec()
+}
+
+pub fn read_prop_gone(b: &[u8]) -> Option<u16> {
+    Some(u16::from_le_bytes([*b.first()?, *b.get(1)?]))
+}
+
+/// KIND_PROP_GONE from the server.
+pub fn prop_hidden(owner: u16, id: u16) -> Vec<u8> {
+    [owner.to_le_bytes(), id.to_le_bytes()].concat()
+}
+
+pub fn read_prop_hidden(b: &[u8]) -> Option<(u16, u16)> {
+    Some((read_prop_gone(b)?, read_prop_gone(b.get(2..)?)?))
+}
+
 /// One resource in a KIND_RESMON.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResUsage {
@@ -1210,6 +1297,22 @@ pub fn clean_chat(body: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The same bytes as client/propshare_test.cpp.
+    #[test]
+    fn prop_set_bytes() {
+        let p = Prop { id: 0x0102, flags: PROP_NO_COLLISION, model: 0x1122_3344_5566_7788, pos: [1.0, 0.0, 0.0], rot: [0.0, 0.0, -2.0] };
+        let b = prop_set(&p);
+        assert_eq!((b.len(), &b[..4], b[10], &b[13..15], &b[33..]), (35, &[2, 1, 2, 0x88][..], 0x11, &[0x80, 0x3F][..], &[0, 0xC0][..]));
+        assert_eq!(read_prop_set(&b), Some(p));
+        assert_eq!(read_prop_shown(&prop_shown(5, &p)), Some((5, p)));
+        assert_eq!(read_prop_set(&b[..34]), None);
+        assert_eq!(read_prop_set(&prop_set(&Prop { model: 0, ..p })), None);
+        assert_eq!(read_prop_set(&prop_set(&Prop { pos: [f32::NAN; 3], ..p })), None);
+        assert_eq!(read_prop_gone(&prop_gone(0x0107)), Some(0x0107));
+        assert_eq!(read_prop_hidden(&prop_hidden(5, 0x0107)), Some((5, 0x0107)));
+        assert_eq!((read_prop_gone(&[1]), read_prop_hidden(&[1, 0, 2])), (None, None));
+    }
 
     #[test]
     fn integrity_round_trip() {

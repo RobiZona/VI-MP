@@ -1,11 +1,13 @@
 # Links a pull request to the situations of docs/SYNC-STATUS.md it moves and labels it `sync:<area>`
 # (tools/sync_tag.py). The `Sync:` line of the description is optional; the check fails only for an ID that is not a
-# row of the list. It uses pull_request_target so forks can be labelled, and for that it checks out only the base
-# branch: no code of the pull request is ever run.
+# row of the list.
+# It runs on pull_request, not on pull_request_target: GitHub blocks that event by default in public repositories since
+# 2 December 2026. The token of a pull request from a fork is read-only, so a fork is checked but not labelled.
+# The script and the list come from the tip of the base branch, not from the pull request.
 name: Sync tag
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
     branches: [develop]
 
@@ -21,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.ref }}
       - run: python3 tools/sync_tag.py
         env:
           GH_TOKEN: ${{ github.token }}

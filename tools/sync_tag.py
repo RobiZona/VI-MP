@@ -4,7 +4,8 @@
 A pull request names its situations on a line of its description, `Sync: F9, V5` (or `Sync: none`), or with the IDs
 in its title, "(F11)". The line is optional: a pull request that does not touch the sync says nothing and passes.
 The check fails only when a declared ID is not a row of the list, so a typo does not go unnoticed. A pull request
-that edits a row of the list is linked to that row even when it did not say so.
+that edits a row of the list is linked to that row even when it did not say so. A pull request from a fork is checked
+but gets no label: GitHub gives its run a read-only token.
 
 vimp.app/status (VI-MP/web, tools/build-status.py) reads the same three sources, so keep the rules in sync with it.
 
@@ -90,6 +91,12 @@ def analyse(md, pr):
     return ids, labels, bad, none
 
 
+def from_fork(pr, repo):
+    """True when the pull request comes from another repository (or from a fork deleted since: no head repo)."""
+    head = (pr.get("head") or {}).get("repo") or {}
+    return head.get("full_name", "").lower() != repo.lower()
+
+
 def main():
     if sys.argv[1:2] == ["--check"]:
         with open(LIST, encoding="utf-8") as f:
@@ -112,6 +119,9 @@ def main():
     pr = gh(f"repos/{repo}/pulls/{number}")
     pr["files"] = gh(f"repos/{repo}/pulls/{number}/files?per_page=100")
     ids, labels, bad, none = analyse(md, pr)
+    if labels and from_fork(pr, repo):
+        print(f"::notice::A pull request from a fork gets no label (read-only token). It would be: {', '.join(labels)}")
+        labels = []
     for lab in labels:
         try:  # a label that exists answers 422: fine
             gh("-X", "POST", f"repos/{repo}/labels", "-f", f"name={lab}", "-f", "color=1d76db",

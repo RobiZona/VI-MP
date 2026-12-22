@@ -2060,9 +2060,11 @@ impl Lane {
                 let from = [pos[0], pos[1], pos[2] + 0.6];
                 let up = (4.9 * THROW_S * THROW_S - 1.6) / THROW_S;
                 let v = [f.fwd[0] * far / THROW_S, f.fwd[1] * far / THROW_S, up];
-                // Without the model of the thing in the air: the bot does not know the grenade's, so a game that sees
-                // this plays the blast and not the flight.
-                cl.event(id, EVENT_PROJECTILE, projectile(stunts::GRENADE as u32, from, v), now);
+                // The grenade's model in the air (read from the game, 1.0.2.1) and its fall: the flight is seen too.
+                let mut d = projectile(stunts::GRENADE as u32, from, v);
+                d.extend_from_slice(&0x9E37_9010_EEA1_E48Cu64.to_le_bytes());
+                d.extend_from_slice(&(-9.8f32).to_le_bytes());
+                cl.event(id, EVENT_PROJECTILE, d, now);
             }
             Cue::Boom => {
                 let mut at = self.at(f, far);

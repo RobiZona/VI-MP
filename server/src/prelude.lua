@@ -1004,7 +1004,9 @@ if not IS_SERVER then
 	end
 	-- A prop, frozen where it is asked unless `dynamic` (FiveM's 7th argument of CreateObject is doorFlag and is
 	-- ignored). The model is the game's 64-bit key, or the model's name ('prop_bench_01a'), turned into its key here.
-	-- Waits as CreateVehicle does; 0 if the game would not make it. Props are local to this game: isNetwork is ignored.
+	-- Waits as CreateVehicle does; 0 if the game would not make it. With isNetwork
+	-- true the other players see it too, where it is and as it moves, until it is deleted or this player leaves (not
+	-- while it is attached to something); otherwise it is in this game only.
 	function GetModelKey(name) return host.model_key(tostring(name)) end
 	local function propKey(model)
 		if type(model) == 'string' and not model:match('^%-?%d+$') and not model:match('^0[xX]%x+$') then
@@ -1023,7 +1025,8 @@ if not IS_SERVER then
 			x, y, z, isNetwork, netMissionEntity, dynamic = x.x, x.y, x.z, y, z, isNetwork
 		end
 		if not host.spawn_object then return 0 end
-		local ticket = host.spawn_object(propKey(model), x + 0.0, y + 0.0, z + 0.0, dynamic and true or false)
+		local ticket = host.spawn_object(propKey(model), x + 0.0, y + 0.0, z + 0.0, dynamic and true or false,
+			isNetwork == true or (tonumber(isNetwork) or 0) ~= 0)
 		if not ticket then return 0 end
 		while true do
 			local r = host.object_result(ticket)

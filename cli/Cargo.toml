@@ -1,6 +1,6 @@
 [package]
 name = "vimp"
-version = "0.3.7-beta.1"
+version = "0.3.7-beta.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "VI:MP: install the client, list servers, host, and start the game connected (std only)."

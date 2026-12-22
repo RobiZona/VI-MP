@@ -14,6 +14,7 @@ mod activities;
 mod check;
 mod jumptest;
 
+mod propstest;
 mod ramtest;
 mod scenario;
 use vimp_bot::{synctest, suite::Suite};
@@ -109,7 +110,8 @@ fn usage() -> ! {
 \n\
          \x20        [--replay recordings/<file>.vrec [--offset 1.5,0]]   (one bot that plays a `record` of the server, its car too, in a loop)\n\
          \x20        --scenario car --for <player> [--name botcar] [--path line|circle|park] [--speed 5] [--drive 30] [--car-model 0x..] [--wait 300]\n\
-         \x20        --scenario ram   (pairs of bots: one drives into the other's parked car; says when the car became the driver's)"
+         \x20        --scenario ram   (pairs of bots: one drives into the other's parked car; says when the car became the driver's)\n\
+         \x20        --scenario props   (bots that make props for everyone, see them, join late and leave; says how long each took)"
     );
     std::process::exit(2)
 }
@@ -381,8 +383,9 @@ fn scenario_args() -> Option<scenario::Scenario> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let i = args.iter().position(|a| a == "--scenario")?;
     let ram = args.get(i + 1).map(String::as_str) == Some("ram");
-    if !ram && args.get(i + 1).map(String::as_str) != Some("car") {
-        eprintln!("--scenario: only \"car\" and \"ram\" are known");
+    let props = args.get(i + 1).map(String::as_str) == Some("props");
+    if !ram && !props && args.get(i + 1).map(String::as_str) != Some("car") {
+        eprintln!("--scenario: only \"car\", \"ram\" and \"props\" are known");
         std::process::exit(2)
     }
     let mut s = scenario::Scenario {
@@ -412,6 +415,9 @@ fn scenario_args() -> Option<scenario::Scenario> {
             "--model" => s.ped_model = u64::from_str_radix(v.trim_start_matches("0x"), 16).unwrap_or_else(|_| usage()),
             _ => usage(),
         }
+    }
+    if props {
+        std::process::exit(propstest::run(s.server, s.ped_model));
     }
     if ram {
         std::process::exit(ramtest::run(s.server, s.car_model, s.ped_model));

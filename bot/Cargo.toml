@@ -1,6 +1,6 @@
 [package]
 name = "vimp-bot"
-version = "0.3.7-beta.1"
+version = "0.3.7-beta.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
 

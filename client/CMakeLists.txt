@@ -210,6 +210,10 @@ target_compile_options(follow_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(pushask_test pushask_test.cpp)
 target_compile_options(pushask_test PRIVATE /W4 /EHsc /utf-8)
 
+# propshare_test: propshare.h (props of scripts for everyone: messages, when one is told, how a copy moves), no game.
+add_executable(propshare_test propshare_test.cpp)
+target_compile_options(propshare_test PRIVATE /W4 /EHsc /utf-8)
+
 # interp_test: interp.h (the curve a copy is drawn on between poses) against a recorded walk, no game.
 add_executable(interp_test interp_test.cpp)
 target_compile_options(interp_test PRIVATE /W4 /EHsc /utf-8)

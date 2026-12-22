@@ -19,17 +19,17 @@ const START_M: f32 = 60.0;
 const ROLL_M: f32 = 6.0;
 
 /// A bot whose datagrams take `delay` ms each way.
-struct Bot {
-    cl: Client,
-    sock: UdpSocket,
-    server: SocketAddr,
+pub(crate) struct Bot {
+    pub cl: Client,
+    pub sock: UdpSocket,
+    pub server: SocketAddr,
     delay: u64,
     out: VecDeque<(u64, Vec<u8>)>,
     back: VecDeque<(u64, Vec<u8>)>,
 }
 
 impl Bot {
-    fn new(name: &str, server: SocketAddr, delay: u64) -> Bot {
+    pub fn new(name: &str, server: SocketAddr, delay: u64) -> Bot {
         let sock = UdpSocket::bind("0.0.0.0:0").expect("socket");
         sock.set_nonblocking(true).expect("nonblocking");
         let mut cl = Client::new(name);
@@ -37,7 +37,7 @@ impl Bot {
         Bot { cl, sock, server, delay, out: VecDeque::new(), back: VecDeque::new() }
     }
 
-    fn pump(&mut self, now: u64) {
+    pub fn pump(&mut self, now: u64) {
         let mut buf = [0u8; 1500];
         while let Ok((n, _)) = self.sock.recv_from(&mut buf) {
             self.back.push_back((now + self.delay, buf[..n].to_vec()));

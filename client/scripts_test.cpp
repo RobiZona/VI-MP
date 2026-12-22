@@ -1466,7 +1466,48 @@ int networkTest() {
 
 }  // namespace
 
+// CreateObject: which props the other players see too (isNetwork, propsync.h), in both ways of giving the place.
+std::vector<std::pair<bool, bool>> g_propAsks;  // dynamic, shared
+int propTest() {
+    scripts::Env env;
+    env.log = [](const char* line) {
+        std::printf("%s\n", line);
+        if (std::strstr(line, "script error")) ++g_errors;
+    };
+    env.askObject = [](uint64_t model, float x, float y, float z, bool dynamic, bool shared) {
+        if (model != 0x10B562DEC1E138AAull || x != 1.0f || y != 2.0f || z != 3.0f) ++g_errors;
+        g_propAsks.push_back({dynamic, shared});
+        return static_cast<int>(g_propAsks.size());
+    };
+    env.objectResult = [](int ticket, Entity* out) {
+        out->a = 0x6000 + static_cast<uint64_t>(ticket);
+        out->b = 7;
+        return 1;
+    };
+    scripts::init(env, ".");
+    startTestResource("props", R"lua(
+        CreateThread(function()
+            local m = '0x10B562DEC1E138AA'
+            assert(CreateObject(m, 1, 2, 3) > 0)
+            assert(CreateObject(m, 1, 2, 3, true, true, false) > 0)
+            assert(CreateObject(m, 1, 2, 3, false, true, true) > 0)
+            assert(CreateObjectNoOffset(m, vector3(1.0, 2.0, 3.0), true, false, true) > 0)
+            assert(CreateObject(m, 1, 2, 3, 1) > 0)
+            assert(CreateObject(m, 1, 2, 3, 0) > 0)  -- 0 is false here, as in FiveM's native
+        end)
+    )lua");
+    for (int i = 0; i < 20; ++i) scripts::tick();
+    if (g_propAsks != std::vector<std::pair<bool, bool>>{{false, false}, {false, true}, {true, false}, {true, true}, {false, true}, {false, false}}) {
+        std::printf("FAIL: %zu props asked for, or not with the right flags\n", g_propAsks.size());
+        ++g_errors;
+    }
+    scripts::reset();
+    std::printf(g_errors ? "prop test failed: %d\n" : "prop test passed\n", g_errors);
+    return g_errors ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--prop-test") == 0) return propTest();
     if (argc > 1 && std::strcmp(argv[1], "--bone-test") == 0) return boneTest();
     setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::strcmp(argv[1], "--npc-outfit-test") == 0) return npcOutfitTest();

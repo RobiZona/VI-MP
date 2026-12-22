@@ -80,8 +80,9 @@ struct Env {
     // Whether a ped may be given a task now. False only for a ped CreatePed made that the game keeps simplified (far
     // away): its task natives would close the game.
     bool (*pedTakesOrders)(Entity ped) = nullptr;
-    // CreateObject: the same for a prop (made frozen where it is asked; `dynamic` false keeps it frozen).
-    int (*askObject)(uint64_t model, float x, float y, float z, bool dynamic) = nullptr;
+    // CreateObject: the same for a prop (made frozen where it is asked; `dynamic` false keeps it frozen;
+    // `shared`: the other players see it too, propsync.h).
+    int (*askObject)(uint64_t model, float x, float y, float z, bool dynamic, bool shared) = nullptr;
     int (*objectResult)(int ticket, Entity* out) = nullptr;
     // A resource's map file (its `map` entries in fxmanifest.lua, client/mapper.h): its props are placed by distance
     // until the resource stops. False, with `why`, when the file holds nothing to place.

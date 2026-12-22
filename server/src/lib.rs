@@ -20,6 +20,7 @@ pub mod entities;
 pub mod features;
 pub mod fetch;
 pub mod drops;
+pub mod props;
 pub mod http;
 pub mod ident;
 pub mod integrity;
@@ -476,6 +477,8 @@ struct Player {
     hits: combat::Bucket,
     /// It said it drops and picks up weapons (HELLO_DROPS): it is sent KIND_DROPPED and KIND_PICKED.
     drops: bool,
+    /// It said it shares its scripts' props (HELLO_PROPS): it is sent KIND_PROP_SET and KIND_PROP_GONE.
+    props: bool,
     /// It said it takes the server's clock and weather (HELLO_WORLD): it is sent KIND_WORLD.
     world: bool,
     /// Its EXPLOSION events, rate limited (`world`).
@@ -996,6 +999,11 @@ pub struct Core {
     /// Weapons on the ground (`drops`).
     pub drops: drops::Drops,
     drops_logged: drops::DropStats,
+    /// Props of the players' scripts (`props`).
+    pub props: props::Props,
+    props_look_at: u64,
+    props_logged: props::Stats,
+    props_log_at: u64,
     drops_log_at: u64,
     /// vimp_client_logs: text for the players' log files (path under client_logs_dir, bytes), for the caller to append.
     client_log_out: Vec<(String, Vec<u8>)>,
@@ -1115,6 +1123,10 @@ impl Core {
             sync: sync::Audit::default(),
             drops: drops::Drops::new(),
             drops_logged: Default::default(),
+            props: Default::default(),
+            props_look_at: 0,
+            props_logged: Default::default(),
+            props_log_at: 0,
             drops_log_at: 0,
             client_log_out: Vec::new(),
             clock: world::Clock::default(),
@@ -2590,6 +2602,7 @@ impl Core {
                 shots: combat::Bucket::new(combat::SHOT_BURST),
                 hits: combat::Bucket::new(combat::HIT_BURST),
                 drops: false,
+                props: false,
                 world: false,
                 explosions: combat::Bucket::new(world::EXPLOSION_BURST),
                 state_writes: combat::Bucket::new(STATE_BURST),
@@ -3165,6 +3178,21 @@ impl Core {
                         text.extend(body.iter().map(|&b| if b < 0x20 && b != b'\n' && b != b'\t' && b != b'\r' { b'?' } else { b }));
                         self.client_log_out.push((file, text));
                     }
+                    blob::KIND_HELLO_PROPS if !p.props => {
+                        p.props = true;
+                        self.blob_to(id, blob::KIND_HELLO_PROPS, &[props::MAX_PER_PLAYER as u8]);
+                        self.props_look(id);
+                    }
+                    blob::KIND_PROP_SET if p.props => {
+                        if let Some(prop) = blob::read_prop_set(&body) {
+                            self.on_prop_set(id, prop);
+                        }
+                    }
+                    blob::KIND_PROP_GONE if p.props => {
+                        if let Some(prop) = blob::read_prop_gone(&body) {
+                            self.prop_gone((id, prop));
+                        }
+                    }
                     blob::KIND_HELLO_DROPS if !p.drops && self.cfg.weapon_drops => {
                         p.drops = true;
                         self.blob_to(id, blob::KIND_HELLO_DROPS, &[]);
@@ -3302,6 +3330,75 @@ impl Core {
             s.refused,
             self.drops.len()
         ));
+    }
+
+    /// Player `id` made a prop for everyone, or it moved (W13): kept, and shown to the players near it.
+    fn on_prop_set(&mut self, id: u16, prop: blob::Prop) {
+        let at = self.player_pos(id);
+        let bucket = self.bucket_of(id);
+        let key = (id, prop.id);
+        let name = self.players.get(&id).map(|p| p.name.clone()).unwrap_or_default();
+        match self.props.set(id, at, bucket, prop, self.now) {
+            props::Verdict::New => {
+                let [x, y, z] = prop.pos;
+                self.log.push(format!("props: {name} (id {id}) shares prop #{} (model 0x{:X}) at {x:.1} {y:.1} {z:.1}", prop.id, prop.model));
+                let to: Vec<u16> = self.players.iter().filter(|(_, p)| p.props).map(|(k, _)| *k).collect();
+                for i in to {
+                    self.props_look(i);
+                }
+            }
+            props::Verdict::Moved => {
+                for i in self.props.seers(key) {
+                    self.blob_to(i, blob::KIND_PROP_SET, &blob::prop_shown(id, &prop));
+                }
+            }
+            // Its game is told, to ask again later. In the log it is a number in the line a minute.
+            props::Verdict::Refused(_) => self.blob_to(id, blob::KIND_PROP_GONE, &blob::prop_hidden(id, prop.id)),
+            props::Verdict::Flood => {}
+        }
+    }
+
+    /// A prop is no more, its game says: those who were shown it are told.
+    fn prop_gone(&mut self, key: props::Key) {
+        if self.props.get(key).is_none() {
+            return;
+        }
+        for i in self.props.gone(key) {
+            self.blob_to(i, blob::KIND_PROP_GONE, &blob::prop_hidden(key.0, key.1));
+        }
+        self.log.push(format!("props: #{} of id {} is gone", key.1, key.0));
+    }
+
+    /// The props that came into player `id`'s range or left it.
+    fn props_look(&mut self, id: u16) {
+        let (Some(p), Some(at)) = (self.players.get(&id), self.player_pos(id)) else { return };
+        if !p.props {
+            return;
+        }
+        for tell in self.props.look(id, at, p.bucket, self.cfg.range_in, self.cfg.range_out) {
+            match tell {
+                props::Tell::Show(k, prop) => self.blob_to(id, blob::KIND_PROP_SET, &blob::prop_shown(k.0, &prop)),
+                props::Tell::Hide(k) => self.blob_to(id, blob::KIND_PROP_GONE, &blob::prop_hidden(k.0, k.1)),
+            }
+        }
+    }
+
+    /// Who sees which prop, four times a second; a line when something changed, at most once a minute.
+    fn props_step(&mut self, now: u64) {
+        if !self.props.is_empty() && now.saturating_sub(self.props_look_at) >= props::LOOK_MS {
+            self.props_look_at = now;
+            let to: Vec<u16> = self.players.iter().filter(|(_, p)| p.props).map(|(k, _)| *k).collect();
+            for i in to {
+                self.props_look(i);
+            }
+        }
+        if now.saturating_sub(self.props_log_at) < 60_000 || self.props_logged == self.props.stats {
+            return;
+        }
+        self.props_log_at = now;
+        self.props_logged = self.props.stats;
+        let s = self.props.stats;
+        self.log.push(format!("props: {} shared now ({} made, {} moves, {} gone, {} refused)", self.props.len(), s.made, s.moved, s.gone, s.refused));
     }
 
     /// A client's report of what it sent and drew: compared with what was relayed, the differences to the console.
@@ -3801,6 +3898,15 @@ impl Core {
         self.flood.forget(id);
         self.sync.forget(id);
         self.drops.forget(id);
+        let mine = self.props.forget(id);
+        if !mine.is_empty() {
+            self.log.push(format!("props: {} of id {id} go with their player", mine.len()));
+        }
+        for (key, seers) in mine {
+            for i in seers {
+                self.blob_to(i, blob::KIND_PROP_GONE, &blob::prop_hidden(key.0, key.1));
+            }
+        }
         self.far_seats.remove(&id);
         self.world_objects.forget(id);
         self.rate_next.retain(|&(to, net), _| to != id && net != id);
@@ -4543,6 +4649,7 @@ impl Core {
         self.area_step(now);
         self.combat_log(now);
         self.drops_step(now);
+        self.props_step(now);
         self.sync_log(now);
         if self.cfg.world && self.clock.step(now) {
             self.log.push(format!("world: the weather changes to {}", self.clock.weather_name));

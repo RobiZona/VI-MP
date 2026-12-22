@@ -11,8 +11,13 @@
 // removed when an explosion is shown near it (the blast itself comes as EVENT_EXPLOSION, boom.h) or after
 // kFlyMaxMs / kRestMaxMs. So nothing is hurt or blown up twice.
 //
-// A copy never keeps a projectile of its own: one it launches here (a copy firing its weapon for its player's shot
-// with a grenade or a launcher in hand) is removed in the next frame with _REMOVE_ALL_PROJECTILES_OWNED_BY_PED.
+// The copy throws too (C9): standing with something thrown in its hand, it gets the weapon task's fire order
+// (aimsync.h), and the game plays the whole throw. The hand lets go 0.61 to 0.66 s after the order (a grenade, 8 of 8
+// throws, 1.0.2.1, 2026-12-22) and the arm is down again by 1.4 s. The stand-in is not seen until then, and flies the
+// first part of its curve at twice the speed, so it is where its player's projectile is again when it lands.
+//
+// A copy never keeps a projectile of its own: one it launches here (that throw, or a copy firing its weapon for its
+// player's shot with a launcher in hand) is deleted in the next frame (polishsync.h).
 //
 // EVENT_PROJECTILE (9) was in the protocol already (S30) with u32 weapon, f32 x, y, z, f32 vx, vy, vz: 28 bytes, that
 // older games sent for any projectile near them, with their own position and no speed, and only counted. The model
@@ -33,7 +38,13 @@ constexpr uint64_t kFlyMaxMs = 8000;    // a stand-in still flying this long is 
 constexpr uint64_t kRestMaxMs = 15000;  // one that came to rest (a sticky bomb waits for its player): removed then
 constexpr float kBoomRadius = 6.0f;     // an explosion shown this near a stand-in ends it
 constexpr float kRestAbove = 0.05f;     // a stand-in at rest sits this far over the ground
+constexpr uint64_t kReleaseMaxMs = 900; // a stand-in waits this long at most for its copy's hand to let go
+constexpr uint64_t kThrowMs = 1400;     // a copy's throw, from the order to the arm down
 constexpr int kMaxFlights = 8;          // stand-ins shown at once; more are counted and not shown
+
+// Whether a copy told to throw `sinceMs` ago keeps to it (no aim or walk order). One whose player walks off goes after it
+// once its hand let go.
+inline bool throwHolds(uint64_t sinceMs, bool standing) { return sinceMs < (standing ? kThrowMs : kReleaseMaxMs); }
 
 struct Launch {
     uint32_t weapon = 0;
@@ -101,12 +112,23 @@ struct Measure {
 // The other games' side: where a stand-in is, from its launch.
 struct Flight {
     Launch l;
-    uint64_t start = 0;  // when it was shown first
+    uint64_t start = 0;  // when its launch came
+    uint64_t wait = 0;   // it is not seen for this long after `start`: its copy's hand still holds one
     bool resting = false;
     uint64_t restAt = 0;
     float rest[3] = {0, 0, 0};
 
-    float seconds(uint64_t now) const { return now > start ? static_cast<float>(now - start) / 1000.0f : 0; }
+    bool hidden(uint64_t now) const { return now < start + wait; }
+    // The copy's hand let go now, sooner than the wait.
+    void release(uint64_t now) {
+        if (hidden(now)) wait = now > start ? now - start : 0;
+    }
+    // Seconds along its curve: none while it waits, then twice as fast until it has caught up.
+    float seconds(uint64_t now) const {
+        if (hidden(now) || now <= start) return 0;
+        const uint64_t since = now - start;
+        return static_cast<float>(since < 2 * wait ? 2 * (since - wait) : since) / 1000.0f;
+    }
     void where(uint64_t now, float out[3]) const {
         if (resting) {
             std::memcpy(out, rest, sizeof rest);

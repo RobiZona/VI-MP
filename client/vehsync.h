@@ -83,6 +83,8 @@ struct Copy {
     uint64_t lightsAt = 0, lightsSaidAt = 0;
     uint8_t lightsWant = 0;
     int lightsTries = 0;
+    bool highHeld = false;  // its high beams took and are kept on (keepHighBeams)
+    int highAgain = 0;      // how many times they were put back on since
     // Someone getting in or out: its doors are left alone until then.
     uint64_t busyUntil = 0, saidAt = 0;
     Entity seats[4] = {};
@@ -1035,6 +1037,9 @@ void lightUp(uint16_t net, Copy& c, uint8_t flags, uint64_t now) {
     if (want != c.lightsWant) {
         c.lightsWant = want;
         c.lightsTries = 0;
+        if (c.highHeld && !(want & vehstate::kHighBeams))
+            logf("veh lights: vehicle %u high beams off again (put back on %d times meanwhile)", net, c.highAgain);
+        c.highHeld = false;
     }
     if (want == have) {
         if (now - c.lightsAt >= 10000) c.lightsTries = 0;  // it held: a later change of ours gets its tries
@@ -1053,10 +1058,34 @@ void lightUp(uint16_t net, Copy& c, uint8_t flags, uint64_t now) {
         logf("veh lights: off: SET_VEHICLE_LIGHTS or SET_VEHICLE_FULLBEAM failed (guarded)");
         return;
     }
+    // Set and read back at once: they took, and what turns them off later is the game's own dipping.
+    bool litNow = false, highNow = false;
+    if ((want & vehstate::kHighBeams) && readLights(c.v, litNow, highNow) && highNow) {
+        c.highHeld = true;
+        c.highAgain = 0;
+    }
     if (now - c.lightsSaidAt >= 1000) {
         c.lightsSaidAt = now;
         logf("veh lights: vehicle %u had lights %d high %d: putting %d %d (try %d)", net, (int)lit, (int)high,
              (int)!!(want & vehstate::kLights), (int)!!(want & vehstate::kHighBeams), c.lightsTries);
+    }
+}
+
+// The game dips the high beams of a car the player does not drive 0.75 to 1.25 s after they come on (its light logic,
+// game+0x4EC4230). A copy's were given up on after 3 tries: they are put back on in the frame they go off instead.
+void keepHighBeams() {
+    if (g_lights != 1) return;
+    for (auto& [net, c] : g_copies) {
+        if (!c.highHeld) continue;
+        auto f = g_remotes.find(net);
+        if (f == g_remotes.end() || !f->second.spawned || !(f->second.ped == c.v) || !ENTITY::DOES_ENTITY_EXIST(c.v)) {
+            c.highHeld = false;
+            continue;
+        }
+        bool lit = false, high = false;
+        if (!readLights(c.v, lit, high) || high) continue;
+        ++c.highAgain;
+        if (!putLights(c.v, true, true, false, true) || !readLights(c.v, lit, high) || !high) c.highHeld = false;
     }
 }
 
@@ -1142,7 +1171,9 @@ void copies(Ped me, uint64_t now) {
 
 // Four times a second.
 void step(Ped me, uint64_t now) {
-    if (g_myId < 0 || !me.valid() || now - g_lastStep < 250 || !on()) return;
+    if (g_myId < 0 || !me.valid() || !on()) return;
+    keepHighBeams();
+    if (now - g_lastStep < 250) return;
     g_lastStep = now;
     ours(me, now);
     copies(me, now);

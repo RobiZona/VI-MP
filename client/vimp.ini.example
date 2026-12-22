@@ -310,15 +310,11 @@ stance_sync=0
 ; the head must drop to count as crouched, 0.10-0.80 (the launcher's Settings, Advanced). duck_detect and duck_height
 ; are no longer read. [crouch:]
 duck_drop_m=0.28
-; melee_at_us=0: a player fighting you is shown facing you, without the game's fighting AI on their copy (that AI
-; grabbed a player and killed him for real, 12-12); their real blows reach you from their game. A fight between two
-; other players is still played. 1: the AI fights you too, as before 0.2.7-beta.8. [melee: ... faces us]
+; melee_at_us=0: a player fighting you is shown throwing the blows they make, and only those; their real blows reach you
+; from their game, and what the copy's own take is given back at once. With 60 health or less, or for 5 s after a copy
+; grabbed you, it only faces you. 1: the game's fighting AI fights you all along, as before 0.2.7-beta.8 (it grabbed a
+; player and killed him for real, 12-12). [melee: ... faces us]
 melee_at_us=0
-; melee_guarded=1 (off by default; a server turns it on for everyone with vimp_melee_guarded on): a player fighting you
-; is shown throwing their blows (the game's fighting AI on their copy), guarded: while it lasts their copy's blows cannot
-; hurt you here (only their real ones, from their game), and if you are grabbed every copy fighting you is stopped at
-; once. [melee: guard]
-melee_guarded=0
 ; melee_npc=1: a fight with a shared person is sent with that person as its target, and played in the other games
 ; (12-12 test: those blows were seen only where they happened, the others only saw the person fall). The person is
 ; kept from the copy's blows there; its real hits come through the server as before. 0: as before (no target).

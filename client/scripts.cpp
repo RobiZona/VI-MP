@@ -2581,7 +2581,7 @@ int h_spawn_object(lua_State* L) {
     if (!g_env.askObject) { lua_pushnil(L); return 1; }
     int t = g_env.askObject(static_cast<uint64_t>(luaL_checkinteger(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
                             static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)),
-                            lua_toboolean(L, 5) != 0);
+                            lua_toboolean(L, 5) != 0, lua_toboolean(L, 6) != 0);
     if (t <= 0) lua_pushnil(L);
     else lua_pushinteger(L, t);
     return 1;

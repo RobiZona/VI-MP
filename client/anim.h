@@ -129,6 +129,7 @@ struct BoardState {
     uint64_t outAt = 0;      // leaving: when the ped was first seen out of the vehicle
     uint16_t refused = 0;    // a vehicle we gave up animating into (no new boarding into it until the remote stops)
     bool leaveGaveUp = false;  // getting out timed out: the old way until its ped is out
+    uint64_t bailAt = 0;       // when it was taken out of a car that goes fast (A_BAIL); 0 once it is out
 };
 
 struct BoardIn {
@@ -140,10 +141,17 @@ struct BoardIn {
     int8_t enterSeat = 0;
     bool vehExists = false;  // a copy of the vehicle it gets into (or sits in) exists here
     float dist = 1e9f;       // from its ped to that vehicle
+    bool drivesOff = false;  // that vehicle goes faster than kDrivesOffMps
     bool inTarget = false;   // its ped sits in that vehicle's seat here
     bool inAny = false;      // its ped is in some vehicle here
     bool leaving = false;    // the MOTION node: its player started to get out (MB_LEAVING), still seated there
+    bool fast = false;       // the vehicle its ped is in here goes faster than kBailMps
+    bool drawnSeated = false;  // the pose it is drawn at is still one in a vehicle (about 0.1 s behind the VEHICLE node)
 };
+
+// A copy still at the door while its player sits in the car and it drives off is seated at once: it ran after the car, up
+// to enterMs, and in it was nobody.
+constexpr float kDrivesOffMps = 2.0f;
 
 enum Act : uint8_t {
     A_NONE = 0,
@@ -151,14 +159,15 @@ enum Act : uint8_t {
     A_SEAT,        // SET_PED_INTO_VEHICLE now (gave up the animation)
     A_CANCEL,      // CLEAR_PED_TASKS: it changed its mind
     A_LEAVE,       // TASK_LEAVE_VEHICLE
+    A_BAIL,        // its player is out of a car that goes fast: taken out now, to its player's pose
     A_LEAVE_FAIL,  // still in after the time: the old way (TASK_LEAVE_ANY_VEHICLE)
     A_DONE,        // the phase ended normally (log only)
 };
 
-// A_LEAVE's flags. A copy whose car still goes faster than kBailMps when it is told to get out jumps out, as its player
-// did (TASK_LEAVE_VEHICLE 4160: 4096 jump out and 64 door left open, GTA V's values; the game copies the script flags
-// into the task's flags bit by bit, game+0x5803C00 and +0x19F3820, so the values carry over). Slower: `usual`
-// (leave_flags), as before. paxleave.h jumps our own passenger out at the same speed.
+// A copy whose player is out of a car that still goes faster than kBailMps is taken out of it at once (A_BAIL), not told
+// to get out. TASK_LEAVE_VEHICLE waits for the car to slow down whatever its flags: 4160 (GTA V's jump out), 4096, 0, 2,
+// 8, 32, 128, 256, 512, 1024, 2048, 8192, 4198464 and 16 (put out at once) were given to a copy in a car at 5 to 10 m/s
+// on 2026-12-22, and it sat there until the car had nearly stopped, 13 to 14 m past its player.
 // A car shared as parked traffic is sent once a second. The game puts a traffic car's driver in a moment after the
 // car, and a person may take a parked car: it then drove off still sent once a second and at 0 m/s, and its copies
 // were put back in place every second, 7 to 16 m on (seen on 2026-12-18 in two players' logs). With a driver in it or
@@ -184,9 +193,14 @@ inline bool meleeAiFights(bool movesHeard, bool moveWanted, uint64_t sinceFightM
     return moveWanted || (!movesHeard && sinceFightMs >= kMeleeAiAfterMs);
 }
 
+// A copy's blow at us takes real health here (10 of 170, 21-12), given back a frame later (copy_hit_guard); a death
+// cannot be. So with this much health or less the copy fighting us only faces us.
+constexpr int kMeleeSafeHealth = 60;
+inline bool meleeAtUsSafe(int health) { return health > kMeleeSafeHealth; }
+
 constexpr float kBailMps = 4.0f;
-constexpr int kLeaveBailFlags = 4160;
-inline int leaveFlags(float carSpeedMps, int usual) { return carSpeedMps > kBailMps ? kLeaveBailFlags : usual; }
+constexpr uint64_t kBailTookMs = 200;  // still in this long after A_BAIL: told to get out instead
+inline bool carFast(float carSpeedMps) { return carSpeedMps > kBailMps; }
 
 // Going down (its player's ragdoll, 250 ms on): the copy is first put at its player's pose when more than kDownPlaceM off,
 // and given its player's speed when more than kDownThrowMps (run over, an explosion, a fall), so it is thrown the same
@@ -216,7 +230,28 @@ struct BoardParams {
 inline BoardOut boardStep(const BoardParams& k, BoardState& s, const BoardIn& in, uint64_t now) {
     BoardOut o;
     if (!in.entering && !in.seatedNet) s.refused = 0;
-    if (!in.inAny) s.leaveGaveUp = false;
+    if (!in.inAny) {
+        s.leaveGaveUp = false;
+        s.bailAt = 0;
+    }
+    // Out of a car that goes fast: no animation gets it out (kBailMps). Not before its player is: the key alone
+    // (MB_LEAVING) comes a moment earlier, and it rides on until then. Nor before its drawn pose is out: taken out to
+    // the seat's own spot, it came up through the car's roof.
+    if (in.enabled && in.inAny && in.fast && !in.entering && s.phase != P_BOARDING && !(s.bailAt && now - s.bailAt >= kBailTookMs)) {
+        if (!in.seatedNet) {
+            if (in.drawnSeated) {
+                o.hold = true;
+                return o;
+            }
+            if (s.bailAt) return o;
+            s.phase = P_NONE;
+            s.bailAt = now;
+            o.act = A_BAIL;
+            o.why = "jumped out";
+            return o;
+        }
+        if (s.phase == P_NONE) return o;
+    }
     switch (s.phase) {
     case P_NONE:
         if (!in.enabled) return o;
@@ -261,6 +296,7 @@ inline BoardOut boardStep(const BoardParams& k, BoardState& s, const BoardIn& in
             return o;
         }
         const char* giveUp = !in.vehExists ? "the vehicle is gone" : in.dist > k.farM ? "too far from the vehicle"
+                           : in.drivesOff && in.seatedNet == s.veh ? "its car drives off"
                            : now - s.since >= k.enterMs ? "took too long" : nullptr;
         if (giveUp) {
             s.phase = P_NONE;

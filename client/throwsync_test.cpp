@@ -106,6 +106,35 @@ int main() {
         facing(v2, pitch, heading);
         check(near(heading, 1.5708f) && near(pitch, 0.7854f), "to -x and up: heading 90 degrees left, pitch 45");
     }
+    {
+        Flight f;
+        f.l.vel[0] = 10;
+        f.start = 1000;
+        f.wait = 900;
+        float p[3];
+        f.where(1500, p);
+        check(f.hidden(1500) && near(p[0], 0), "its copy still holds it: not seen, not flying");
+        f.release(1600);
+        check(f.wait == 600 && !f.hidden(1600), "the copy's hand lets go: seen");
+        f.where(1600, p);
+        check(near(p[0], 0), "it starts at the hand");
+        f.where(1900, p);
+        check(near(p[0], 6), "0.3 s on: twice as fast");
+        f.where(2200, p);
+        check(near(p[0], 12), "caught up as long after as it waited");
+        f.where(2500, p);
+        check(near(p[0], 15), "then as its player's");
+        f.release(3000);
+        check(f.wait == 600, "let go once");
+        Flight none;
+        none.start = 1000;
+        check(!none.hidden(1000), "a copy that does not throw: seen at once");
+    }
+    {
+        check(throwHolds(500, false) && throwHolds(1300, true), "a copy keeps to its throw");
+        check(!throwHolds(1000, false), "its player walks off: it follows once its hand let go");
+        check(!throwHolds(kThrowMs, true), "the throw is over");
+    }
     std::printf("throwsync_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

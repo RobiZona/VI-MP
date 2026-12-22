@@ -44,8 +44,9 @@ rules, plus the technical ones in [AGENTS.md](AGENTS.md).
   one.
 - A pull request that moves a situation of [docs/SYNC-STATUS.md](docs/SYNC-STATUS.md) says which on a line of its
   description, `Sync: F9, V5`, and changes those rows in the same pull request. The line is optional: leave it empty
-  when the change has nothing to do with the sync. A check labels the pull request `sync:<area>` and fails only for
-  an ID that is not in the list; vimp.app/status shows the pull request next to its rows.
+  when the change has nothing to do with the sync. A check labels the pull request `sync:<area>`
+  (not one from a fork) and fails only for an ID that is not in the list; vimp.app/status shows the pull request next
+  to its rows.
 - Docs change with the code, in the same pull request: a new convar goes into
   [packaging/server.cfg.example](packaging/server.cfg.example), a wire change into
   [docs/PROTOCOL.md](docs/PROTOCOL.md), a new document into the index in [docs/README.md](docs/README.md).

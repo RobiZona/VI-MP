@@ -1593,7 +1593,7 @@ impl Lane {
                 cl.event(id, EVENT_TELEPORT, pos.iter().flat_map(|v| v.to_le_bytes()).collect(), now);
             }
         }
-        cl.send_move(id, Pose { pos, heading: self.heading, vel, flags, rot: [0.0; 2], spin: None }, now);
+        cl.send_move(id, Pose { pos, heading: crate::wire_heading(self.heading), vel, flags, rot: [0.0; 2], spin: None }, now);
 
         if let Some(net) = self.car.net {
             if let Some((steer, t, b, hb)) = controls_now {
@@ -1615,7 +1615,7 @@ impl Lane {
                 }
             }
             let v = [f.fwd[0] * self.car.speed, f.fwd[1] * self.car.speed, 0.0];
-            let pose = Pose { pos: self.car_pos(), heading: lane_h, vel: v, flags: 0, rot: self.car_rot(), spin: None };
+            let pose = Pose { pos: self.car_pos(), heading: crate::wire_heading(lane_h), vel: v, flags: 0, rot: self.car_rot(), spin: None };
             cl.send_vehicle_move(net, pose, now);
         }
     }

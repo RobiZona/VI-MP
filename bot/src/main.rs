@@ -15,7 +15,7 @@ mod jumptest;
 
 mod ramtest;
 mod scenario;
-use vimp_bot::{synctest, suite::Suite};
+use vimp_bot::{suite::Suite, synctest, wire_heading};
 
 use vimp_proto::blob;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
@@ -847,7 +847,7 @@ fn main() {
                     // (--degrees: degrees, as the bot sent before).
                     let heading = if vel[0].abs() + vel[1].abs() > 0.01 {
                         let r = (-vel[0]).atan2(vel[1]);
-                        if c.degrees { r.to_degrees().rem_euclid(360.0) } else { r }
+                        if c.degrees { r.to_degrees().rem_euclid(360.0) } else { wire_heading(r) }
                     } else {
                         0.0
                     };

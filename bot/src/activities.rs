@@ -143,13 +143,12 @@ impl Acts {
         b
     }
 
-    /// A heading as it goes out: radians in (-pi, pi], or degrees with --degrees.
+    /// A heading as it goes out: radians in [0, 2 pi), or degrees with --degrees.
     fn sent(&self, deg: f32) -> f32 {
         if self.degrees {
             deg
         } else {
-            let r = deg.to_radians();
-            r - std::f32::consts::TAU * (r / std::f32::consts::TAU).round()
+            crate::wire_heading(deg.to_radians())
         }
     }
 
@@ -428,13 +427,13 @@ mod tests {
         assert!(d < 3.0, "the car stopped {d:.1} m from where it was parked");
     }
 
-    /// Headings go out in radians (this game build's unit), in (-pi, pi]; --degrees keeps degrees.
+    /// Headings go out in radians (this game build's unit), in [0, 2 pi); --degrees keeps degrees.
     #[test]
     fn headings_go_out_in_radians() {
         let a = Acts::new(0, 1, [0.0; 3], 0, 1, 2, false);
         assert!((a.sent(90.0) - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
-        assert!((a.sent(270.0) + std::f32::consts::FRAC_PI_2).abs() < 1e-5);
-        assert!(a.sent(359.0).abs() < 0.02);
+        assert!((a.sent(270.0) - 1.5 * std::f32::consts::PI).abs() < 1e-5);
+        assert!((a.sent(359.0) - 359f32.to_radians()).abs() < 1e-5);
         let d = Acts::new(0, 1, [0.0; 3], 0, 1, 2, true);
         assert_eq!(d.sent(270.0), 270.0);
     }

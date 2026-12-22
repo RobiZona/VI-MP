@@ -57,7 +57,7 @@ pub fn drive_pose_at(c: [f32; 3], path: &str, t: f32, speed: f32) -> Pose {
         let (x, v) = if k < 20.0 { (k, s) } else { (40.0 - k, -s) };
         ([c[0] + x, c[1], c[2]], [v, 0.0, 0.0])
     };
-    let heading = (-vel[0]).atan2(vel[1]);  // radians, as the game's: 0 north, counter-clockwise
+    let heading = crate::wire_heading((-vel[0]).atan2(vel[1]));  // radians, as the game's: 0 north, counter-clockwise
     let rot = if speed < 4.0 { [0.0; 2] } else { ROTS[((t / 4.0) as usize) % ROTS.len()] };
     Pose { pos, heading, vel, flags: F_VEHICLE, rot, spin: None }
 }
@@ -281,8 +281,8 @@ mod tests {
         assert!((p.pos[0] - 20.0).abs() < 1e-4 && p.vel[0] < 0.0);
         let p = drive_pose(c, "circle", 0.0);
         assert!((p.pos[0] - c[0]).abs() < 1e-4 && (p.pos[1] - c[1]).abs() < 1e-4);
-        // Heading along the way: east is -pi/2 in the game's count.
+        // Heading along the way: east is 3/2 pi in the game's count.
         let p = drive_pose(c, "line", 1.0);
-        assert!((p.heading + std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{}", p.heading);
+        assert!((p.heading - 1.5 * std::f32::consts::PI).abs() < 1e-4, "{}", p.heading);
     }
 }

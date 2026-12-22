@@ -347,7 +347,7 @@ impl JumpTest {
             cl.set_node(id, NODE_MOTION, motion(state, 0, 0, 0));
             self.sent_motion = state;
         }
-        cl.send_move(id, Pose { pos, heading, vel, flags, rot: [0.0; 2], spin: None }, now);
+        cl.send_move(id, Pose { pos, heading: crate::wire_heading(heading), vel, flags, rot: [0.0; 2], spin: None }, now);
     }
 }
 

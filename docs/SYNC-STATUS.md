@@ -46,7 +46,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 |---|---|---|---|---|
 | L1 | Model (character, an NPC model set by a script) | Done | | 100 |
 | L2 | Clothes, changing clothes | Done | A resource's outfit pieces reach every player, in their own styles (#240) | 90 |
-| L3 | Hats, glasses, masks, props in the hand, hair | Partial | Hats and glasses travel with the outfit; props in the hand do not | 40 |
+| L3 | Hats, glasses, masks, props in the hand, hair | Partial | Hats and glasses travel with the outfit. What a script puts in a hand, on a body or on a car (`CreateObject` with `isNetwork`, then `AttachEntityToEntity`) is attached to the same bone in the other games, goes with its holder and comes off when let go (#566); tested with bots, not yet checked in the game. What the game itself puts in a hand does not travel | 55 |
 | L4 | Tattoos, hair colour, face, body shape | Partial | Body shape and height through a resource, on any ped (`SetPedBodyShape`, #299), not yet checked in the game; tattoos, hair colour and face are not shared; a beard of an NPC model put on with `SetPlayerOutfitPiece` travels with the outfit (seen on a mirror copy, not with two players) | 20 |
 | L5 | Weapon in the hand, switching weapons | Done | A new weapon is sent once it has lasted 200 ms, so a passenger's game flipping it every frame is not seen | 100 |
 | L6 | Weapons carried on the body | Untested | | 90 |
@@ -199,7 +199,7 @@ same. "Active" counts the Off rows as 0 %: what a player gets today on a server 
 | W10 | Blood, bullet holes, tyre marks | Partial | Bullet impacts only | 40 |
 | W11 | A player's sounds (whistle, shout, alarm) | Partial | First step: a player's game logs each line its ped says (its speech context, #327), to learn from real play which ones to send | 20 |
 | W12 | Shops, ATMs, robbed tills | Untested | | 75 |
-| W13 | Entities made by scripts (props, cars, people from resources) | Untested | Cars and people. The props of a resource's map file are placed by every game, from the same file (#176); a prop a script makes with `CreateObject` and `isNetwork` true is now in every game near it, moves with it and goes with it (#563): with bots it was there 0.05 s after at 40 ms of ping and 0.2 s after at 200 ms, and within 0.3 s for who joined later. One attached to a hand is not shown to the others. Not yet checked in the game | 70 |
+| W13 | Entities made by scripts (props, cars, people from resources) | Untested | Cars and people. The props of a resource's map file are placed by every game, from the same file (#176); a prop a script makes with `CreateObject` and `isNetwork` true is now in every game near it, moves with it and goes with it (#563): with bots it was there 0.05 s after at 40 ms of ping and 0.2 s after at 200 ms, and within 0.3 s for who joined later. One attached to a player, a person or a car goes with them (L3, #566). Not yet checked in the game | 70 |
 
 ## Wanted level and police
 

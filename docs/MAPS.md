@@ -132,8 +132,9 @@ return its handle (`0` if the game would not make it). `model` is a 64-bit key, 
 With `isNetwork` true the other players near it (the server's `vimp_range`) see the prop too, also those who come
 later: solid, where it is, and moving when it moves. Make it in one player's game only, as in FiveM: a script that
 makes the same shared prop in every game puts as many there as there are players. It goes when it is deleted, or when
-that player leaves. Up to 64 a player. While it is attached to something (a phone in the hand) only its own game shows
-it. Without `isNetwork`, or when the server or the other player's game is older, the prop is in this game only.
+that player leaves. Up to 64 a player. Attached with `AttachEntityToEntity` to a player, a person or a vehicle the
+others see (a phone in the hand, a box on a pickup), it is attached there in their games too, the same way, but not
+solid; attached to anything else only its own game shows it. Without `isNetwork`, or when the server or the other player's game is older, the prop is in this game only.
 
 ## Streamed files
 

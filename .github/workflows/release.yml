@@ -15,13 +15,15 @@
 # Jobs: version; then linux-server (x64, arm64), windows-rust, windows-rust-test and windows-client side by side;
 # windows packs the Windows files once windows-rust and windows-client are done; publish releases everything once
 # windows, windows-rust-test and linux-server are done. The Rust tests run beside the packing instead of before it.
+# On a beta, macos-beta comes after publish and adds its zip to the release: no Mac to build on never holds it back.
 name: Release
 
 on:
   push:
     tags: ['v*']
     branches: [main, develop]
-    paths: ['cli/Cargo.toml']
+    # This file too: a push that mends it retries a version that did not come out (one that did has its tag: skipped).
+    paths: ['cli/Cargo.toml', '.github/workflows/release.yml']
 
 permissions:
   contents: write
@@ -471,49 +473,13 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
-  # Build first-party NUI helpers from this tag; never bundle the game, VODKA or an external Play client.
-  macos-beta:
-    needs: version
-    if: needs.version.outputs.skip != 'true' && needs.version.outputs.macos_beta == 'true'
-    runs-on: macos-26
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install the Win64 C compiler for the NUI bridge
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-        run: brew install mingw-w64
-      - name: Build first-party NUI helpers and verify universal launcher
-        env:
-          VIMP_MACOS_WITH_NUI: '1'
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          unset VIMP_MACOS_NUI_DIRECTORY VIMP_MACOS_PLAY_ZIP VIMP_MACOS_PLAY_BETA8_ZIP VIMP_MACOS_PLAY_VERSION VIMP_MACOS_PLAY_SHA256SUMS
-          bash tools/package-macos-launcher.sh "$RUNNER_TEMP/mac-release"
-          cd "$RUNNER_TEMP/mac-release"
-          shasum -a 256 -c SHA256SUMS.txt
-          test -s "VI-MP-Launcher-v${VERSION}-macos-universal-preview.zip"
-      - uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: ${{ runner.temp }}/mac-release/*.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: VI-MP-macos-beta
-          path: ${{ runner.temp }}/mac-release/*.zip
-          if-no-files-found: error
-
   # The release itself, once required platform builds and tests succeed.
   publish:
-    needs: [version, linux-server, windows, windows-rust-test, macos-beta]
+    needs: [version, linux-server, windows, windows-rust-test]
     if: >-
       ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.skip != 'true' &&
           needs.linux-server.result == 'success' && needs.windows.result == 'success' &&
-          needs.windows-rust-test.result == 'success' &&
-          (needs.macos-beta.result == 'success' ||
-           (needs.version.outputs.macos_beta != 'true' && needs.macos-beta.result == 'skipped')) }}
+          needs.windows-rust-test.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -539,10 +505,6 @@ jobs:
             $f = "VI-MP-server-v$ver-linux-$arch.tar.gz"
             if (-not (Test-Path "dist/$f")) { throw "missing: dist/$f" }
             $lines.Add("$((Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLower())  $f")
-          }
-          if ('${{ needs.macos-beta.result }}' -eq 'success') {
-            $f = "VI-MP-Launcher-v$ver-macos-universal-preview.zip"
-            $lines.Add("$((Get-FileHash "dist/$f" -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower())  $f")
           }
           [IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path 'SHA256SUMS.txt'), (($lines -join "`r`n") + "`r`n"))
 
@@ -577,11 +539,6 @@ jobs:
             if ($LASTEXITCODE) { $gen = '' }
             ("**Experimental.** VI:MP is an early multiplayer mod for GTA VI running under larp. Expect bugs and back up your saves.`n`nTo install, download ``VI-MP-Setup-v$ver-windows-x64.exe`` and open it (no admin needed). Prefer a folder of your own? Take the zip and see ``README-RELEASE.txt`` in it.`n`n" + ($gen -join "`n")) | Set-Content -NoNewline $notes
           }
-          $macAssets = @()
-          if ('${{ needs.macos-beta.result }}' -eq 'success') {
-            $macAssets += "dist/VI-MP-Launcher-v$ver-macos-universal-preview.zip"
-            Add-Content $notes "`n`n**Experimental macOS launcher:** Play on Apple Silicon requires a compatible external VODKA installation and the official Windows client downloaded separately. Intel supports server browsing only. The ZIP includes the VI:MP NUI helpers, not VODKA, the game or Windows client. Ad-hoc signed, not Apple-notarized; in-game NUI rendering has not been visually certified."
-          }
           $sums = Get-Content $sumsFile
           Add-Content $notes "`n`n## SHA-256`n`n``````"
           Add-Content $notes $sums
@@ -590,11 +547,65 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag already exists: replacing its platform assets and SHA256SUMS.txt only."
-            gh release upload $tag $zip $setup $runtimes @servers @macAssets $sumsFile --clobber
+            gh release upload $tag $zip $setup $runtimes @servers $sumsFile --clobber
           } else {
             $flags = @('--title', "VI:MP v$ver", '--notes-file', $notes)
             if ('${{ github.ref_type }}' -eq 'tag') { $flags += '--verify-tag' } else { $flags += @('--target', '${{ github.sha }}') }
             if ('${{ needs.version.outputs.prerelease }}' -eq 'true') { $flags += @('--prerelease', '--latest=false') } else { $flags += '--latest' }
-            gh release create $tag $zip $setup $runtimes @servers @macAssets $sumsFile @flags
+            gh release create $tag $zip $setup $runtimes @servers $sumsFile @flags
           }
           if ($LASTEXITCODE) { throw 'publishing the release failed' }
+
+  # The experimental macOS launcher of a beta, added to the release once it is out. GitHub's Macs can be out of
+  # capacity for longer than a job may wait, so this never holds the release back: without it the beta has no Mac zip,
+  # and "Re-run failed jobs" adds it later.
+  # Build first-party NUI helpers from this tag; never bundle the game, VODKA or an external Play client.
+  macos-beta:
+    needs: [version, publish]
+    if: needs.version.outputs.macos_beta == 'true'
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the Win64 C compiler for the NUI bridge
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install mingw-w64
+      - name: Build first-party NUI helpers and verify universal launcher
+        env:
+          VIMP_MACOS_WITH_NUI: '1'
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          unset VIMP_MACOS_NUI_DIRECTORY VIMP_MACOS_PLAY_ZIP VIMP_MACOS_PLAY_BETA8_ZIP VIMP_MACOS_PLAY_VERSION VIMP_MACOS_PLAY_SHA256SUMS
+          bash tools/package-macos-launcher.sh "$RUNNER_TEMP/mac-release"
+          cd "$RUNNER_TEMP/mac-release"
+          shasum -a 256 -c SHA256SUMS.txt
+          test -s "VI-MP-Launcher-v${VERSION}-macos-universal-preview.zip"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/mac-release/*.zip
+      # SHA256SUMS.txt of the release is left alone, so the Windows updater never finds it missing: this zip's sum goes
+      # in the notes.
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          zip="VI-MP-Launcher-v${VERSION}-macos-universal-preview.zip"
+          cd "$RUNNER_TEMP/mac-release"
+          gh release upload "$TAG" "$zip" --clobber
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if ! grep -q '^\*\*Experimental macOS launcher' notes.md; then
+            {
+              echo
+              echo '**Experimental macOS launcher:** Play on Apple Silicon requires a compatible external VODKA installation and the official Windows client downloaded separately. Intel supports server browsing only. The ZIP includes the VI:MP NUI helpers, not VODKA, the game or Windows client. Ad-hoc signed, not Apple-notarized; in-game NUI rendering has not been visually certified.'
+              echo
+              echo "SHA-256: \`$(shasum -a 256 "$zip" | cut -d ' ' -f 1)\`"
+            } >> notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi

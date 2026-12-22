@@ -1468,6 +1468,7 @@ int networkTest() {
 
 // CreateObject: which props the other players see too (isNetwork, propsync.h), in both ways of giving the place.
 std::vector<std::pair<bool, bool>> g_propAsks;  // dynamic, shared
+std::vector<scripts::Env::Attach> g_propAttaches;
 int propTest() {
     scripts::Env env;
     env.log = [](const char* line) {
@@ -1484,6 +1485,7 @@ int propTest() {
         out->b = 7;
         return 1;
     };
+    env.attached = [](const scripts::Env::Attach& a) { g_propAttaches.push_back(a); };
     scripts::init(env, ".");
     startTestResource("props", R"lua(
         CreateThread(function()
@@ -1493,12 +1495,27 @@ int propTest() {
             assert(CreateObject(m, 1, 2, 3, false, true, true) > 0)
             assert(CreateObjectNoOffset(m, vector3(1.0, 2.0, 3.0), true, false, true) > 0)
             assert(CreateObject(m, 1, 2, 3, 1) > 0)
-            assert(CreateObject(m, 1, 2, 3, 0) > 0)  -- 0 is false here, as in FiveM's native
+            local box = CreateObject(m, 1, 2, 3, 0)  -- 0 is false here, as in FiveM's native
+            assert(box > 0)
+            -- In both ways of giving places; IsEntityAttached is not an attach.
+            local other = CreateObject(m, 1, 2, 3)
+            AttachEntityToEntity(box, other, 57, 0.1, 0.2, 0.3, 4.0, 5.0, 6.0, true, false, true, false, 2)
+            AttachEntityToEntity(box, other, -1, vector3(0.1, 0.2, 0.3), vector3(4.0, 5.0, 6.0), false, true, false, true, 1)
+            IsEntityAttached(box)
         end)
     )lua");
     for (int i = 0; i < 20; ++i) scripts::tick();
-    if (g_propAsks != std::vector<std::pair<bool, bool>>{{false, false}, {false, true}, {true, false}, {true, true}, {false, true}, {false, false}}) {
+    if (g_propAsks != std::vector<std::pair<bool, bool>>{{false, false}, {false, true}, {true, false}, {true, true}, {false, true}, {false, false}, {false, false}}) {
         std::printf("FAIL: %zu props asked for, or not with the right flags\n", g_propAsks.size());
+        ++g_errors;
+    }
+    // What the script attached, with the arguments the game got (propsync.h tells the other players).
+    auto same = [](const scripts::Env::Attach& a, int bone, uint8_t bits, int order) {
+        return a.what.a == 0x6006 && a.to.a == 0x6007 && a.bone == bone && a.bits == bits && a.order == order && a.off[0] == 0.1f &&
+               a.off[2] == 0.3f && a.rot[0] == 4.0f && a.rot[2] == 6.0f;
+    };
+    if (g_propAttaches.size() != 2 || !same(g_propAttaches[0], 57, 5, 2) || !same(g_propAttaches[1], -1, 10, 1)) {
+        std::printf("FAIL: %zu attached, or not with the script's arguments\n", g_propAttaches.size());
         ++g_errors;
     }
     scripts::reset();

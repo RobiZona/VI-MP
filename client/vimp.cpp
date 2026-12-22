@@ -7360,8 +7360,9 @@ int askStandIn(uint64_t model, const float pos[3]) {
 }
 
 // The copy of a prop another player's script made (propsync.h, W13): frozen where its owner's game has it (rotation in
-// radians), solid, and nothing here breaks it.
-int askSharedProp(uint64_t model, const float pos[3], const float rot[3]) {
+// radians), solid (not one that something holds: it is made where its holder stands), and nothing here breaks it.
+std::vector<scripts::Env::Networked> networkedEntities();
+int askSharedProp(uint64_t model, const float pos[3], const float rot[3], bool solid) {
     if (g_scriptProps.size() > 32 || !model) return 0;
     ScriptProp p;
     p.ticket = ++g_scriptPropTicket;
@@ -7371,6 +7372,7 @@ int askSharedProp(uint64_t model, const float pos[3], const float rot[3]) {
         p.item.rot[i] = rot[i] * 180.0f / 3.14159265f;
     }
     p.item.frozen = true;
+    p.item.collision = solid;
     p.item.invincible = true;
     g_scriptProps.push_back(p);
     return p.ticket;
@@ -10781,6 +10783,7 @@ void scriptMain() {
         env.setDeformation = deformationsync::set;
         env.askObject = askScriptProp;
         env.objectResult = scriptPropResult;
+        env.attached = propsync::attached;
         env.mapLoad = loadMap;
         env.mapUnload = [](const std::string& res) { g_maps.unload(res); };
         env.modelNameHash = [](Entity e) { return modelNameHashOf(e); };

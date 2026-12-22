@@ -2,11 +2,11 @@
 use std::collections::BTreeMap;
 
 use super::{at, Conditions, World};
-use vimp_proto::blob::{self, Prop};
+use vimp_proto::blob::{self, Held, Prop};
 use vimp_proto::client::Client;
 
 fn prop(id: u16, x: f32) -> Prop {
-    Prop { id, flags: 0, model: 0x1234_5678_9ABC, pos: [x, 2.0, 1.0], rot: [0.0, 0.0, 0.5] }
+    Prop { id, flags: 0, model: 0x1234_5678_9ABC, pos: [x, 2.0, 1.0], rot: [0.0, 0.0, 0.5], held: None }
 }
 
 /// What client `c` shows now: what it was told, in order.
@@ -52,7 +52,7 @@ fn the_others_see_a_prop_where_it_is_until_it_goes() {
         let mut xs = vec![0.0, 10.0, 5_000.0, 10.0];
         stand(&mut w, &xs, 3_000);
         let ida = w.id(a);
-        assert!(w.cl[b].blobs.iter().any(|x| x.0 == blob::KIND_HELLO_PROPS && x.1 == [64]), "seed {seed}: the server answers");
+        assert!(w.cl[b].blobs.iter().any(|x| x.0 == blob::KIND_HELLO_PROPS && x.1 == [64, 1]), "seed {seed}: the server answers");
         w.cl[a].send_blob(blob::KIND_PROP_SET, &blob::prop_set(&prop(1, 5.0)));
         w.cl[a].send_blob(blob::KIND_PROP_SET, &blob::prop_set(&prop(2, 8.0)));
         stand(&mut w, &xs, 3_000);
@@ -88,6 +88,49 @@ fn the_others_see_a_prop_where_it_is_until_it_goes() {
         stand(&mut w, &xs, 3_000);
         assert!(shown(&w.cl[b]).is_empty() && shown(&w.cl[late]).is_empty(), "seed {seed}");
         assert!(w.core.props.is_empty());
+    }
+}
+
+/// L3: a prop in a player's hand goes where that player goes, also for who meets them later; a game of 0.3.7-beta.2,
+/// which does not know held props, has it only while it is not held.
+#[test]
+fn a_held_prop_goes_with_its_holder() {
+    for seed in 1..=6 {
+        let mut w = World::new(Conditions::bad(0.30), seed);
+        let hello = |w: &mut World, name: &str, b: &[u8]| {
+            let i = w.add_keyed(name, name);
+            w.cl[i].send_blob(blob::KIND_HELLO_PROPS, b);
+            i
+        };
+        let a = hello(&mut w, "Holder", &[blob::PROPS_KNOWS_HELD]);
+        let near = hello(&mut w, "Near", &[blob::PROPS_KNOWS_HELD]);
+        let old = hello(&mut w, "Before", &[]);
+        let there = hello(&mut w, "There", &[blob::PROPS_KNOWS_HELD]);
+        let mut xs = vec![0.0, 10.0, 10.0, 600.0];
+        stand(&mut w, &xs, 3_000);
+        let ida = w.id(a);
+        let free = prop(1, 1.0);
+        let held = Prop { held: Some(Held { net: ida, bone: 57, off: [0.1, 0.0, 0.0], rot: [0.0, 90.0, 0.0], bits: 5, order: 2 }), ..free };
+        let has = |w: &World, i: usize| shown(&w.cl[i]).get(&(ida, 1)).copied();
+        w.cl[a].send_blob(blob::KIND_PROP_SET, &blob::prop_set(&free));
+        stand(&mut w, &xs, 3_000);
+        assert_eq!((has(&w, near), has(&w, old), has(&w, there)), (Some(free), Some(free), None), "seed {seed}");
+        w.cl[a].send_blob(blob::KIND_PROP_SET, &blob::prop_set(&held));
+        stand(&mut w, &xs, 3_000);
+        assert_eq!((has(&w, near), has(&w, old), has(&w, there)), (Some(held), None, None), "seed {seed}: in the hand");
+        // The holder drives off to the other one: nothing more is told of the prop, and it is there.
+        while xs[0] < 590.0 {
+            xs[0] += 10.0;
+            stand(&mut w, &xs, 200);
+        }
+        stand(&mut w, &xs, 3_000);
+        assert_eq!((has(&w, near), has(&w, old), has(&w, there)), (None, None, Some(held)), "seed {seed}: gone with its holder");
+        // Put down there.
+        xs[2] = 600.0;
+        let down = prop(1, 595.0);
+        w.cl[a].send_blob(blob::KIND_PROP_SET, &blob::prop_set(&down));
+        stand(&mut w, &xs, 3_000);
+        assert_eq!((has(&w, near), has(&w, old), has(&w, there)), (None, Some(down), Some(down)), "seed {seed}: put down");
     }
 }
 

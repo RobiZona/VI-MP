@@ -6,6 +6,9 @@
 //! [`MAX_PROPS`] in all, and [`RATE`] messages a second (burst [`BURST`]). A game whose
 //! prop is refused is told it is gone, so it can ask again later; one that says too much is not answered.
 //!
+//! A prop something holds (L3: a phone in a hand, a box on a car's bed) is where its holder is, in its holder's routing
+//! bucket, and only games that said they know held props are shown it; to an older one it is gone while held.
+//!
 //! No game here: the clients make what the players see (`client/propsync.h`).
 
 use crate::combat::{dist, Bucket};
@@ -23,6 +26,9 @@ pub const RATE: f64 = 40.0;
 pub const BURST: f64 = 400.0;
 /// How often who sees which prop is looked at (milliseconds).
 pub const LOOK_MS: u64 = 250;
+
+/// Where something is, and its routing bucket.
+pub type Place = ([f32; 3], i32);
 
 /// A prop's owner and its owner's number for it.
 pub type Key = (u16, u16);
@@ -81,8 +87,9 @@ impl Props {
     }
 
     /// Player `by` (last seen at `at`, if known; in routing bucket `bucket`) says where its prop is.
-    pub fn set(&mut self, by: u16, at: Option<[f32; 3]>, bucket: i32, prop: Prop, now: u64) -> Verdict {
-        let verdict = self.judge(by, at, &prop, now);
+    /// `holder`: where what holds it is, when something does and that is known.
+    pub fn set(&mut self, by: u16, at: Option<[f32; 3]>, bucket: i32, prop: Prop, holder: Option<Place>, now: u64) -> Verdict {
+        let verdict = self.judge(by, at, &prop, holder, now);
         match verdict {
             Verdict::New => {
                 self.all.insert((by, prop.id), Shared { prop, bucket });
@@ -99,11 +106,11 @@ impl Props {
         verdict
     }
 
-    fn judge(&mut self, by: u16, at: Option<[f32; 3]>, prop: &Prop, now: u64) -> Verdict {
+    fn judge(&mut self, by: u16, at: Option<[f32; 3]>, prop: &Prop, holder: Option<Place>, now: u64) -> Verdict {
         if !self.limits.entry(by).or_insert_with(|| Bucket::new(BURST)).take(now, RATE, BURST) {
             return Verdict::Flood;
         }
-        if at.is_some_and(|p| dist(p, prop.pos) > REACH_M) {
+        if at.is_some_and(|p| dist(p, holder.map_or(prop.pos, |h| h.0)) > REACH_M) {
             return Verdict::Refused("too far from its player");
         }
         if let Some(old) = self.all.get(&(by, prop.id)) {
@@ -142,8 +149,9 @@ impl Props {
     }
 
     /// What player `id` at `at` in `bucket` must be told now: props that came within `r_in` metres, and those past
-    /// `r_out` or of another bucket.
-    pub fn look(&mut self, id: u16, at: [f32; 3], bucket: i32, r_in: f32, r_out: f32) -> Vec<Tell> {
+    /// `r_out` or of another bucket. `holder` says where what holds a prop is; `knows_held`: this player's game can
+    /// show one that is held.
+    pub fn look(&mut self, id: u16, (at, bucket): Place, r_in: f32, r_out: f32, knows_held: bool, holder: impl Fn(u16) -> Option<Place>) -> Vec<Tell> {
         let seen = self.shown.entry(id).or_default();
         let mut out = Vec::new();
         for (&key, s) in &self.all {
@@ -151,7 +159,12 @@ impl Props {
                 continue;
             }
             let has = seen.contains(&key);
-            let near = s.bucket == bucket && dist(at, s.prop.pos) <= if has { r_out } else { r_in };
+            let place = match &s.prop.held {
+                None => Some((s.prop.pos, s.bucket)),
+                Some(h) if knows_held => holder(h.net),
+                Some(_) => None,
+            };
+            let near = place.is_some_and(|(p, b)| b == bucket && dist(at, p) <= if has { r_out } else { r_in });
             if near && !has {
                 seen.insert(key);
                 out.push(Tell::Show(key, s.prop));
@@ -167,45 +180,69 @@ impl Props {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vimp_proto::blob::Held;
 
     fn prop(id: u16, x: f32) -> Prop {
-        Prop { id, flags: 0, model: 0xABCD, pos: [x, 0.0, 0.0], rot: [0.0; 3] }
+        Prop { id, flags: 0, model: 0xABCD, pos: [x, 0.0, 0.0], rot: [0.0; 3], held: None }
     }
     const HERE: Option<[f32; 3]> = Some([0.0; 3]);
+
+    fn look(p: &mut Props, id: u16, at: [f32; 3], bucket: i32) -> Vec<Tell> {
+        p.look(id, (at, bucket), 200.0, 230.0, true, |_| None)
+    }
 
     #[test]
     fn what_is_refused() {
         let mut p = Props::default();
-        assert_eq!(p.set(1, HERE, 0, prop(1, REACH_M + 1.0), 0), Verdict::Refused("too far from its player"));
-        assert_eq!(p.set(1, HERE, 0, prop(1, 0.0), 0), Verdict::New);
-        assert_eq!(p.set(1, HERE, 0, prop(1, 2.0), 0), Verdict::Moved);
-        assert_eq!(p.set(1, HERE, 0, Prop { model: 7, ..prop(1, 2.0) }, 0), Verdict::Refused("another model"));
+        assert_eq!(p.set(1, HERE, 0, prop(1, REACH_M + 1.0), None, 0), Verdict::Refused("too far from its player"));
+        assert_eq!(p.set(1, HERE, 0, prop(1, 0.0), None, 0), Verdict::New);
+        assert_eq!(p.set(1, HERE, 0, prop(1, 2.0), None, 0), Verdict::Moved);
+        assert_eq!(p.set(1, HERE, 0, Prop { model: 7, ..prop(1, 2.0) }, None, 0), Verdict::Refused("another model"));
         for i in 2..=MAX_PER_PLAYER as u16 {
-            assert_eq!(p.set(1, HERE, 0, prop(i, 0.0), i as u64 * 100), Verdict::New);
+            assert_eq!(p.set(1, HERE, 0, prop(i, 0.0), None, i as u64 * 100), Verdict::New);
         }
-        assert_eq!(p.set(1, HERE, 0, prop(999, 0.0), 60_000), Verdict::Refused("too many props of one player"));
-        assert_eq!(p.set(2, HERE, 0, prop(1, 0.0), 60_000), Verdict::New, "another player has their own numbers");
+        assert_eq!(p.set(1, HERE, 0, prop(999, 0.0), None, 60_000), Verdict::Refused("too many props of one player"));
+        assert_eq!(p.set(2, HERE, 0, prop(1, 0.0), None, 60_000), Verdict::New, "another player has their own numbers");
         assert_eq!(p.len(), MAX_PER_PLAYER + 1);
         // A flood: the burst, then nothing until time passes.
-        let said = (0..2 * BURST as usize).filter(|_| p.set(2, HERE, 0, prop(1, 1.0), 60_000) == Verdict::Moved).count();
+        let said = (0..2 * BURST as usize).filter(|_| p.set(2, HERE, 0, prop(1, 1.0), None, 60_000) == Verdict::Moved).count();
         assert!((BURST as usize - 2..=BURST as usize).contains(&said), "{said}");
-        assert_eq!(p.set(2, HERE, 0, prop(1, 1.0), 61_000), Verdict::Moved);
+        assert_eq!(p.set(2, HERE, 0, prop(1, 1.0), None, 61_000), Verdict::Moved);
     }
 
     #[test]
     fn who_is_told_what() {
         let mut p = Props::default();
-        p.set(1, HERE, 0, prop(5, 0.0), 0);
-        assert!(p.look(1, [0.0; 3], 0, 200.0, 230.0).is_empty(), "its owner has the real one");
-        assert_eq!(p.look(2, [0.0; 3], 0, 200.0, 230.0), [Tell::Show((1, 5), prop(5, 0.0))]);
-        assert!(p.look(2, [220.0, 0.0, 0.0], 0, 200.0, 230.0).is_empty(), "between the two ranges nothing changes");
-        assert!(p.look(3, [220.0, 0.0, 0.0], 0, 200.0, 230.0).is_empty());
+        p.set(1, HERE, 0, prop(5, 0.0), None, 0);
+        assert!(look(&mut p, 1, [0.0; 3], 0).is_empty(), "its owner has the real one");
+        assert_eq!(look(&mut p, 2, [0.0; 3], 0), [Tell::Show((1, 5), prop(5, 0.0))]);
+        assert!(look(&mut p, 2, [220.0, 0.0, 0.0], 0).is_empty(), "between the two ranges nothing changes");
+        assert!(look(&mut p, 3, [220.0, 0.0, 0.0], 0).is_empty());
         assert_eq!(p.seers((1, 5)), [2]);
-        assert_eq!(p.look(2, [240.0, 0.0, 0.0], 0, 200.0, 230.0), [Tell::Hide((1, 5))]);
-        assert_eq!(p.look(2, [0.0; 3], 0, 200.0, 230.0).len(), 1);
-        assert_eq!(p.look(2, [0.0; 3], 9, 200.0, 230.0), [Tell::Hide((1, 5))], "another routing bucket");
-        assert_eq!(p.look(3, [0.0; 3], 0, 200.0, 230.0).len(), 1);
+        assert_eq!(look(&mut p, 2, [240.0, 0.0, 0.0], 0), [Tell::Hide((1, 5))]);
+        assert_eq!(look(&mut p, 2, [0.0; 3], 0).len(), 1);
+        assert_eq!(look(&mut p, 2, [0.0; 3], 9), [Tell::Hide((1, 5))], "another routing bucket");
+        assert_eq!(look(&mut p, 3, [0.0; 3], 0).len(), 1);
         assert_eq!(p.forget(1), [((1, 5), vec![3])]);
         assert!(p.is_empty() && p.gone((1, 5)).is_empty());
+    }
+
+    #[test]
+    fn a_held_prop_is_where_its_holder_is() {
+        let mut p = Props::default();
+        let held = Prop { held: Some(Held { net: 1, bone: 3, off: [0.0; 3], rot: [0.0; 3], bits: 0, order: 2 }), ..prop(5, 0.0) };
+        let there = |x: f32, b: i32| move |net: u16| (net == 1).then_some(([x, 0.0, 0.0], b));
+        assert_eq!(p.set(1, HERE, 0, held, there(REACH_M + 1.0, 0)(1), 0), Verdict::Refused("too far from its player"));
+        assert_eq!(p.set(1, HERE, 0, held, there(0.0, 0)(1), 0), Verdict::New);
+        assert!(p.look(2, ([0.0; 3], 0), 200.0, 230.0, false, there(0.0, 0)).is_empty(), "an older game is not shown it");
+        assert_eq!(p.look(2, ([500.0, 0.0, 0.0], 0), 200.0, 230.0, true, there(500.0, 0)), [Tell::Show((1, 5), held)], "it went with its holder");
+        assert_eq!(p.look(2, ([500.0, 0.0, 0.0], 0), 200.0, 230.0, true, there(500.0, 7)), [Tell::Hide((1, 5))], "its holder's routing bucket");
+        assert_eq!(p.look(2, ([500.0, 0.0, 0.0], 7), 200.0, 230.0, true, there(500.0, 7)).len(), 1);
+        assert_eq!(p.look(2, ([500.0, 0.0, 0.0], 7), 200.0, 230.0, true, |_| None), [Tell::Hide((1, 5))], "its holder is gone");
+        // Let go, an older game sees it; held again, it is gone there.
+        assert_eq!(p.set(1, HERE, 0, prop(5, 9.0), None, 0), Verdict::Moved);
+        assert_eq!(p.look(3, ([0.0; 3], 0), 200.0, 230.0, false, |_| None), [Tell::Show((1, 5), prop(5, 9.0))]);
+        p.set(1, HERE, 0, held, there(0.0, 0)(1), 0);
+        assert_eq!(p.look(3, ([0.0; 3], 0), 200.0, 230.0, false, there(0.0, 0)), [Tell::Hide((1, 5))]);
     }
 }

@@ -479,6 +479,8 @@ struct Player {
     drops: bool,
     /// It said it shares its scripts' props (HELLO_PROPS): it is sent KIND_PROP_SET and KIND_PROP_GONE.
     props: bool,
+    /// Its game can show a prop something holds (blob::PROPS_KNOWS_HELD).
+    props_held: bool,
     /// It said it takes the server's clock and weather (HELLO_WORLD): it is sent KIND_WORLD.
     world: bool,
     /// Its EXPLOSION events, rate limited (`world`).
@@ -2603,6 +2605,7 @@ impl Core {
                 hits: combat::Bucket::new(combat::HIT_BURST),
                 drops: false,
                 props: false,
+                props_held: false,
                 world: false,
                 explosions: combat::Bucket::new(world::EXPLOSION_BURST),
                 state_writes: combat::Bucket::new(STATE_BURST),
@@ -3180,7 +3183,8 @@ impl Core {
                     }
                     blob::KIND_HELLO_PROPS if !p.props => {
                         p.props = true;
-                        self.blob_to(id, blob::KIND_HELLO_PROPS, &[props::MAX_PER_PLAYER as u8]);
+                        p.props_held = body.first().is_some_and(|b| b & blob::PROPS_KNOWS_HELD != 0);
+                        self.blob_to(id, blob::KIND_HELLO_PROPS, &[props::MAX_PER_PLAYER as u8, blob::PROPS_KNOWS_HELD]);
                         self.props_look(id);
                     }
                     blob::KIND_PROP_SET if p.props => {
@@ -3338,7 +3342,8 @@ impl Core {
         let bucket = self.bucket_of(id);
         let key = (id, prop.id);
         let name = self.players.get(&id).map(|p| p.name.clone()).unwrap_or_default();
-        match self.props.set(id, at, bucket, prop, self.now) {
+        let holder = prop.held.and_then(|h| self.place_of(h.net));
+        match self.props.set(id, at, bucket, prop, holder, self.now) {
             props::Verdict::New => {
                 let [x, y, z] = prop.pos;
                 self.log.push(format!("props: {name} (id {id}) shares prop #{} (model 0x{:X}) at {x:.1} {y:.1} {z:.1}", prop.id, prop.model));
@@ -3349,7 +3354,11 @@ impl Core {
             }
             props::Verdict::Moved => {
                 for i in self.props.seers(key) {
-                    self.blob_to(i, blob::KIND_PROP_SET, &blob::prop_shown(id, &prop));
+                    if prop.held.is_none() || self.players.get(&i).is_some_and(|p| p.props_held) {
+                        self.blob_to(i, blob::KIND_PROP_SET, &blob::prop_shown(id, &prop));
+                    } else {
+                        self.props_look(i); // an older game: gone while it is held
+                    }
                 }
             }
             // Its game is told, to ask again later. In the log it is a number in the line a minute.
@@ -3369,13 +3378,21 @@ impl Core {
         self.log.push(format!("props: #{} of id {} is gone", key.1, key.0));
     }
 
+    /// Where a player, person or vehicle is, and its routing bucket.
+    fn place_of(&self, net: u16) -> Option<props::Place> {
+        self.entities.get(&net).and_then(|e| e.pose.map(|(_, p)| (p.pos, e.bucket)))
+    }
+
     /// The props that came into player `id`'s range or left it.
     fn props_look(&mut self, id: u16) {
         let (Some(p), Some(at)) = (self.players.get(&id), self.player_pos(id)) else { return };
         if !p.props {
             return;
         }
-        for tell in self.props.look(id, at, p.bucket, self.cfg.range_in, self.cfg.range_out) {
+        let (bucket, knows_held) = (p.bucket, p.props_held);
+        let entities = &self.entities;
+        let place = |net: u16| entities.get(&net).and_then(|e| e.pose.map(|(_, p)| (p.pos, e.bucket)));
+        for tell in self.props.look(id, (at, bucket), self.cfg.range_in, self.cfg.range_out, knows_held, place) {
             match tell {
                 props::Tell::Show(k, prop) => self.blob_to(id, blob::KIND_PROP_SET, &blob::prop_shown(k.0, &prop)),
                 props::Tell::Hide(k) => self.blob_to(id, blob::KIND_PROP_GONE, &blob::prop_hidden(k.0, k.1)),

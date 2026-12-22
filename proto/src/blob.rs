@@ -516,6 +516,29 @@ pub const PROP_HIDDEN: u8 = 1 << 0;
 /// The owner took its collision off.
 pub const PROP_NO_COLLISION: u8 = 1 << 1;
 
+/// In the message only: a `Held` follows (`Prop::held` says it).
+const PROP_HELD: u8 = 1 << 2;
+
+/// In HELLO_PROPS (the client's first byte, the server's second): this side knows held props. An older side is never
+/// sent one: to it, a prop that is held is gone.
+pub const PROPS_KNOWS_HELD: u8 = 1 << 0;
+
+/// What holds a prop (L3): the arguments its script gave to ATTACH_ENTITY_TO_ENTITY, as they were, so the other games
+/// attach theirs the same way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    /// The network id of the player, person or vehicle.
+    pub net: u16,
+    /// Bone index on it (0: none in particular).
+    pub bone: i32,
+    pub off: [f32; 3],
+    pub rot: [f32; 3],
+    /// The four booleans, the first in bit 0.
+    pub bits: u8,
+    /// The order of the rotation.
+    pub order: u8,
+}
+
 /// A shared prop: `id` is its owner's own number for it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Prop {
@@ -526,16 +549,27 @@ pub struct Prop {
     pub pos: [f32; 3],
     /// Radians, as GET_ENTITY_ROTATION gives them (order 2).
     pub rot: [f32; 3],
+    /// Something holds it: where it is then goes with that, and `pos` and `rot` are where it was when told.
+    pub held: Option<Held>,
 }
 
-/// Encodes KIND_PROP_SET from a client: `u16 id`, `u8 flags`, `u64 model`, `f32 x, y, z`, `f32` rotation x, y, z.
+/// Encodes KIND_PROP_SET from a client: `u16 id`, `u8 flags`, `u64 model`, `f32 x, y, z`, `f32` rotation x, y, z; when
+/// held also `u16 net`, `i32 bone`, `f32` offset x, y, z, `f32` rotation x, y, z, `u8` booleans, `u8` order.
 pub fn prop_set(p: &Prop) -> Vec<u8> {
-    let mut v = Vec::with_capacity(35);
+    let mut v = Vec::with_capacity(67);
     v.extend_from_slice(&p.id.to_le_bytes());
-    v.push(p.flags);
+    v.push(if p.held.is_some() { p.flags | PROP_HELD } else { p.flags & !PROP_HELD });
     v.extend_from_slice(&p.model.to_le_bytes());
     for c in p.pos.iter().chain(&p.rot) {
         v.extend_from_slice(&c.to_le_bytes());
+    }
+    if let Some(h) = &p.held {
+        v.extend_from_slice(&h.net.to_le_bytes());
+        v.extend_from_slice(&h.bone.to_le_bytes());
+        for c in h.off.iter().chain(&h.rot) {
+            v.extend_from_slice(&c.to_le_bytes());
+        }
+        v.extend([h.bits, h.order]);
     }
     v
 }
@@ -545,13 +579,32 @@ pub fn read_prop_set(b: &[u8]) -> Option<Prop> {
     if b.len() < 35 {
         return None;
     }
-    let f = |i: usize| f32::from_le_bytes(b[11 + i * 4..15 + i * 4].try_into().unwrap());
+    let three = |at: usize| [0, 4, 8].map(|i| f32::from_le_bytes(b[at + i..at + i + 4].try_into().unwrap()));
+    let held = if b[2] & PROP_HELD == 0 {
+        None
+    } else if b.len() < 67 {
+        return None;
+    } else {
+        let h = Held {
+            net: u16::from_le_bytes([b[35], b[36]]),
+            bone: i32::from_le_bytes(b[37..41].try_into().ok()?),
+            off: three(41),
+            rot: three(53),
+            bits: b[65],
+            order: b[66],
+        };
+        if h.net == 0 || !h.off.iter().chain(&h.rot).all(|c| c.is_finite()) {
+            return None;
+        }
+        Some(h)
+    };
     let p = Prop {
         id: u16::from_le_bytes([b[0], b[1]]),
-        flags: b[2],
+        flags: b[2] & !PROP_HELD,
         model: u64::from_le_bytes(b[3..11].try_into().ok()?),
-        pos: [f(0), f(1), f(2)],
-        rot: [f(3), f(4), f(5)],
+        pos: three(11),
+        rot: three(23),
+        held,
     };
     (p.model != 0 && p.pos.iter().chain(&p.rot).all(|c| c.is_finite())).then_some(p)
 }
@@ -1301,7 +1354,7 @@ mod tests {
     /// The same bytes as client/propshare_test.cpp.
     #[test]
     fn prop_set_bytes() {
-        let p = Prop { id: 0x0102, flags: PROP_NO_COLLISION, model: 0x1122_3344_5566_7788, pos: [1.0, 0.0, 0.0], rot: [0.0, 0.0, -2.0] };
+        let p = Prop { id: 0x0102, flags: PROP_NO_COLLISION, model: 0x1122_3344_5566_7788, pos: [1.0, 0.0, 0.0], rot: [0.0, 0.0, -2.0], held: None };
         let b = prop_set(&p);
         assert_eq!((b.len(), &b[..4], b[10], &b[13..15], &b[33..]), (35, &[2, 1, 2, 0x88][..], 0x11, &[0x80, 0x3F][..], &[0, 0xC0][..]));
         assert_eq!(read_prop_set(&b), Some(p));
@@ -1309,6 +1362,16 @@ mod tests {
         assert_eq!(read_prop_set(&b[..34]), None);
         assert_eq!(read_prop_set(&prop_set(&Prop { model: 0, ..p })), None);
         assert_eq!(read_prop_set(&prop_set(&Prop { pos: [f32::NAN; 3], ..p })), None);
+        // Held: the same bytes, the bit, and what holds it.
+        let h = Held { net: 0x0304, bone: -2, off: [1.0, 0.0, 0.0], rot: [0.0, 0.0, -2.0], bits: 5, order: 2 };
+        let q = Prop { held: Some(h), ..p };
+        let hb = prop_set(&q);
+        assert_eq!((hb.len(), hb[2], &hb[3..35]), (67, 2 | 4, &b[3..]));
+        assert_eq!((&hb[35..41], &hb[43..45], &hb[63..]), (&[4, 3, 0xFE, 0xFF, 0xFF, 0xFF][..], &[0x80, 0x3F][..], &[0, 0xC0, 5, 2][..]));
+        assert_eq!(read_prop_set(&hb), Some(q));
+        assert_eq!(read_prop_shown(&prop_shown(5, &q)), Some((5, q)));
+        assert_eq!(read_prop_set(&hb[..66]), None);
+        assert_eq!(read_prop_set(&prop_set(&Prop { held: Some(Held { net: 0, ..h }), ..p })), None);
         assert_eq!(read_prop_gone(&prop_gone(0x0107)), Some(0x0107));
         assert_eq!(read_prop_hidden(&prop_hidden(5, 0x0107)), Some((5, 0x0107)));
         assert_eq!((read_prop_gone(&[1]), read_prop_hidden(&[1, 0, 2])), (None, None));

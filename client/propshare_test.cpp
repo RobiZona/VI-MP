@@ -79,6 +79,45 @@ int main() {
         CHECK(o.step(k, l, true, true, budget, 7100) == NOTHING);
         CHECK(o.step(k, Look{}, true, true, budget, 7200) == FORGET);
     }
+    {  // The bytes of one that something holds, and what is refused (prop_set_bytes in blob.rs has the same ones).
+        Prop p;
+        p.id = 0x0102;
+        p.flags = NO_COLLISION;
+        p.model = 0x1122334455667788ull;
+        p.held.net = 0x0304;
+        p.held.bone = -2;
+        p.held.off[0] = 1.f;
+        p.held.rot[2] = -2.f;
+        p.held.bits = 5;
+        p.held.order = 2;
+        const std::vector<uint8_t> b = writeSet(p);
+        CHECK(b.size() == 67 && b[2] == 6 && b[35] == 4 && b[36] == 3 && b[37] == 0xFE && b[40] == 0xFF);
+        CHECK(b[43] == 0x80 && b[44] == 0x3F && b[63] == 0 && b[64] == 0xC0 && b[65] == 5 && b[66] == 2);
+        std::vector<uint8_t> s = {5, 0};
+        s.insert(s.end(), b.begin(), b.end());
+        Prop q;
+        CHECK(readShown(s, q) && q.held == p.held && q.flags == NO_COLLISION);
+        s[37] = s[38] = 0;
+        CHECK(!readShown(s, q));
+        s[37] = 4;
+        s.pop_back();
+        CHECK(!readShown(s, q));
+    }
+    {  // Held by someone the others have: told once, not as it goes about; again when it is held another way or let go.
+        Own o = madeAt(1000);
+        Look l = at(0);
+        l.attached = true;
+        l.held.net = 3;
+        CHECK(o.step(k, l, true, true, budget, 1200) == NOTHING);
+        CHECK(o.step(k, l, true, true, budget, 1300) == SAY_SET && o.said.held.net == 3);
+        l.pos[0] = 50.f;
+        CHECK(o.step(k, l, true, true, budget, 2000) == NOTHING);
+        l.held.bone = 9;
+        CHECK(o.step(k, l, true, true, budget, 2100) == SAY_SET && o.said.held.bone == 9);
+        CHECK(o.step(k, at(50), true, true, budget, 2200) == SAY_SET && !o.said.held.net && o.said.pos[0] == 50.f);
+        l.held.net = 0;  // held by something only this game has
+        CHECK(o.step(k, l, true, true, budget, 2300) == SAY_GONE);
+    }
     {  // No room, too far, refused, and no messages left.
         Own o = madeAt(0);
         CHECK(o.step(k, at(0), true, false, budget, 1000) == NOTHING);

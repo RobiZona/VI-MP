@@ -84,6 +84,15 @@ struct Env {
     // `shared`: the other players see it too, propsync.h).
     int (*askObject)(uint64_t model, float x, float y, float z, bool dynamic, bool shared) = nullptr;
     int (*objectResult)(int ticket, Entity* out) = nullptr;
+    // A script attached one entity to another (AttachEntityToEntity), told once the game did it, with its arguments.
+    struct Attach {
+        Entity what{}, to{};
+        int bone = 0;
+        float off[3] = {}, rot[3] = {};
+        uint8_t bits = 0;  // the four booleans, the first in bit 0
+        int order = 0;
+    };
+    void (*attached)(const Attach& a) = nullptr;
     // A resource's map file (its `map` entries in fxmanifest.lua, client/mapper.h): its props are placed by distance
     // until the resource stops. False, with `why`, when the file holds nothing to place.
     bool (*mapLoad)(const std::string& res, const std::string& path, const std::string& text, std::string* why) = nullptr;

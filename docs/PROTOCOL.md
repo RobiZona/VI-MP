@@ -333,9 +333,9 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 68 | HELLO_VEH_HITS | empty | Client after HELLO_VEHICLES ("I tell a car's owner what I break on my copy of it, and break on mine what I am told"), then server reply ("I pass VEH_HIT on"). See [Windows and tyres others break](#windows-and-tyres-others-break). |
 | 69 | VEH_HIT | u16 vehicle net, u8 windows broken, u8 tyres burst (bit = index 0..5, as in VEHSTATE) | Client to a server that answered HELLO_VEH_HITS: these broke on my copy of this vehicle and its owner's state did not say so. Server to the vehicle's owner, as it came, when that owner said HELLO_VEH_HITS: break them on yours. |
 | 70 | HELLO_PLATFORM | u8 platform (1 a PS5 through `vimp-ps5-bridge`), string the program and its release | client after WELCOME, only when its game is not the PC's ([PS5.md](PS5.md)). The server logs it, gives scripts `Player(id).state.platform` ("ps5"), and does not wait for a file report (HELLO_INTEGRITY) that such a game cannot make. No answer; a PC client never says it, and an older server ignores it. |
-| 72 | HELLO_PROPS | client: empty; server: u8 how many props one player may share | client after WELCOME, then server reply. See [Props of scripts](#props-of-scripts). |
-| 73 | PROP_SET | from the server first u16 owner; u16 id, u8 flags (1 hidden, 2 no collision), u64 model, f32 x, y, z, f32 rotation x, y, z (radians, order 2) | Client: this prop of mine is there, new or moved. Server: this prop of that player's is near you, or moved. |
-| 74 | PROP_GONE | from the server first u16 owner; u16 id | Client: this prop of mine is no more, or something holds it. Server: take it away; with the receiver as the owner: refused, it may ask again later. |
+| 72 | HELLO_PROPS | client: u8 what it knows (bit 0: held props; 0.3.7-beta.2 sends nothing); server: u8 how many props one player may share, u8 what it knows (as the client's; missing in 0.3.7-beta.2) | client after WELCOME, then server reply. See [Props of scripts](#props-of-scripts). |
+| 73 | PROP_SET | from the server first u16 owner; u16 id, u8 flags (1 hidden, 2 no collision), u64 model, f32 x, y, z, f32 rotation x, y, z (radians, order 2); with flag 4 (held) also u16 network id of the holder, i32 bone, f32 offset x, y, z, f32 rotation x, y, z, u8 booleans, u8 rotation order | Client: this prop of mine is there, new or moved. Server: this prop of that player's is near you, or moved. |
+| 74 | PROP_GONE | from the server first u16 owner; u16 id | Client: this prop of mine is no more, or something the others do not have holds it. Server: take it away; with the receiver as the owner: refused, it may ask again later. |
 
 Chat: the server cleans each line (control characters and new lines become spaces, runs of spaces fold, at most
 150 characters), lets a player send at most 5 lines in 5 s (past that it answers that player alone with a server
@@ -421,8 +421,11 @@ any other stays in its own game. The game that made it owns it (`client/propsync
   player;
 - then again when it moved more than 3 cm, turned more than about 1 degree or changed its flags, at most ten times a
   second for one prop and 20 messages a second for all;
-- while it is attached to something it is not shared (PROP_GONE): where it is belongs to what holds it. Let go, it is
-  told anew.
+- while a script has it attached to a player, a person or a vehicle the others have too (`AttachEntityToEntity`; L3), it
+  is told once with flag 4: the network id of what holds it and the script's own arguments (bone, offset, rotation, the
+  four booleans, order). It is not told again as its holder goes about, only when it is attached another way or let go;
+- attached to anything else, or on a server that did not say it knows held props, it is not shared (PROP_GONE). Let go,
+  it is told anew.
 
 The server (`server/src/props.rs`) keeps up to 64 props of a player and 4096 in all, none farther than 300 m from its
 player when told, and takes 40 messages a second from one (burst 400: what waited through an outage comes at once). It
@@ -430,7 +433,14 @@ shows each to the players in the routing bucket it was made in, by the same rang
 second, so who comes later sees it where it is. It is taken away when its game says so or its player leaves. One it
 refuses is answered with PROP_GONE to its own game, which asks again after 5 s.
 
-The others' games make it as a frozen, solid prop that glides to each new place in 120 ms; one moved more than 5 m at
+A held prop is where its holder is, in its holder's routing bucket, and the 300 m are measured to the holder. Only
+clients that said they know held props are sent one: to a 0.3.7-beta.2 client it is gone while it is held.
+
+The others' games attach theirs to their copy of the holder (or to the player themself, if it is them) with the same
+arguments, again whenever that copy is made anew, and take it away while the holder is not in their game. It is never
+solid there while held, so it does not push who holds it.
+
+The others' games make one that nothing holds as a frozen, solid prop that glides to each new place in 120 ms; one moved more than 5 m at
 once is placed. When either side never says HELLO_PROPS (an older client or server) nothing is sent, and the prop is in
 its own game only, as before.
 

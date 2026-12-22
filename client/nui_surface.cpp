@@ -200,7 +200,44 @@ void onRawInput(MSG& m, const Focus& f) {
     }
 }
 
+// Whether the calling thread is in Windows' own loop for the window's frame or a menu (see FrameLoop).
+bool inModalLoop() {
+    GUITHREADINFO gi{sizeof gi};
+    return GetGUIThreadInfo(GetCurrentThreadId(), &gi) &&
+           (gi.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
+}
+
+FrameLoop g_frameLoop;  // the game window's thread only
+
 void onMessage(MSG& m) {
+    const bool input = isMouseMsg(m.message) || isKeyMsg(m.message) || isCharMsg(m.message);
+    if (g_frameLoop.owns(m.message, m.wParam, input && inModalLoop())) {
+        // A button or key the page saw go down still comes up there; the message itself stays Windows'.
+        const bool pageUp = (isButtonUp(m.message) && g_heldButton[buttonOf(m.message, m.wParam)]) ||
+                            ((m.message == WM_KEYUP || m.message == WM_SYSKEYUP) && g_heldKey[m.wParam & 0xFF]);
+        if (!pageUp) return;
+        if (isKeyMsg(m.message)) {
+            Event e;
+            e.kind = EV_KEY_UP;
+            e.mods = modsNow();
+            e.a = keyBits(m.wParam, m.lParam);
+            send(e);
+            g_heldKey[m.wParam & 0xFF] = false;
+        } else {
+            Event e;
+            e.kind = EV_BUTTON_UP;
+            e.mods = modsNow();
+            e.a = buttonOf(m.message, m.wParam);
+            {
+                Locked l;
+                e.x = g_cur.x;
+                e.y = g_cur.y;
+            }
+            send(e);
+            g_heldButton[e.a] = false;
+        }
+        return;
+    }
     const Focus f{g_kb.load(std::memory_order_relaxed), g_cursorFocus.load(std::memory_order_relaxed),
                   g_keep.load(std::memory_order_relaxed)};
     if (m.message == WM_INPUT) {

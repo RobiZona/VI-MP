@@ -20,8 +20,8 @@ A v1 client (HELLO with version 1) is answered REFUSE "protocol 1, server speaks
   and assumes the way there took half of it. Every pose and event carries the moment it happened on
   this clock. A receiver plays them all on one timeline, `delay_ms` (120) behind; the game client goes further
   behind for a sender whose poses come later than that (`adaptive_delay`, below).
-- **Pose**: 37 bytes. Position x, y, z (f32, game metres); heading (f32, degrees); velocity x, y, z
-  (f32, m/s); flags (u8); pitch and roll (f32, degrees: a vehicle on a slope, 0 for a ped). Flags bits 0-1 are the gait: 0 still, 1 walk, 2 run, 3 sprint. The other
+- **Pose**: 37 bytes. Position x, y, z (f32, game metres); heading (f32, radians, as the game gives it: 0 to 2 pi; vimp-bot up to 0.3.7-beta.1 also sent negative ones); velocity x, y, z
+  (f32, m/s); flags (u8); pitch and roll (f32, radians: a vehicle on a slope, 0 for a ped). Flags bits 0-1 are the gait: 0 still, 1 walk, 2 run, 3 sprint. The other
   bits: 2 jumping, 3 falling or ragdoll, 4 ducking, 5 in a vehicle, 6 swimming, 7 climbing.
 - **Spin**: 6 bytes, a vehicle's only and not part of the pose's 37: how fast its pitch, roll and heading turn, as
   three i16 in thousandths of a radian a second (at most ±32.767 rad/s). Its owner measures it from its last two
@@ -102,6 +102,7 @@ Nodes:
 | 24 | LOOK | u8 1 looking / 0 not; while looking f32 x, y, z (a spot 60 m along its camera) | a player, about itself, on foot and not aiming, while the spot is within 100 degrees of where it faces: at a start and a stop, and at most 5 times a second when the spot moves 2.5 m, and every 3 s (`look_sync`; the copy's head turns to it with `SET_IK_TARGET`, client/look.h). An older client ignores it |
 | 25 | GRIME | u8 wet (0 dry to 15 soaked), u8 flags (bit 0 bloody) | a player, about itself, while alive: when either changes, at most twice a second, and every 10 s (client/grime.h). The copy is wetted to match (`SET_PED_WETNESS_HEIGHT` 1.0, `_SET_PED_WETNESS_AMOUNT`) or dried (`CLEAR_PED_WETNESS`); it gets the game's blood damage pack when its player turns bloody and is washed (`CLEAR_PED_BLOOD_DAMAGE`) when its player is. An older client ignores it |
 | 26 | PLATE | u8 source (0 owner, 1 server), then 1–8 ASCII bytes, uppercase A–Z, 0–9 or internal spaces | a shared vehicle after HELLO_PLATES, on first observation or change |
+| 27 | TYPING | u8 1 typing / 0 not | a player, about itself: when its chat opens or shuts (at most every 250 ms) and every 5 s while it stays open. A receiver shows three dots on that player's name tag, for 12 s after the last 1 it heard. The server passes it on as any node; an older client ignores it |
 
 PLATE has its own wrapping u16 revision per vehicle, starting at 1. Only a negotiated owner in the vehicle's
 routing bucket may propose source 0, with exactly the next revision and subject to the existing NODE limits.
@@ -184,8 +185,9 @@ whether an explosion is within 250 m (IS_EXPLOSION_IN_SPHERE), finds where by ha
 down to 2 m, asks its type there, and tells it once (the same spot again within 1.5 s is the same one; one it made
 itself for someone else's, or a copy it blew up, is not told). The server takes it from the entity's owner only,
 within 400 m of the sender, at most 8 a second (burst 16), and drops one within 4 m of one it told less than 1.5 s
-before (two games that both had it). A receiver shows it at once with ADD_EXPLOSION, with its damage scaled by
-`explosion_damage` (0 by default: fire, sound and shake; hits between players already go as HIT/HURT). An older
+before (two games that both had it). A receiver shows it at once with ADD_EXPLOSION at full
+strength (with less damage the game draws less fire, and none at 0), and makes the people and cars within 30 m of it
+explosion proof for half a second: it harms nobody there, hits between players already go as HIT/HURT. An older
 server passes the event on as any other; an older client ignores it.
 
 The world's clock and weather (0.3.0; on by default: the server's `vimp_world`, the client's `world_sync`). The clock (`vimp_time`) is a time of day that runs at `vimp_time_scale` real ms a game minute (2000,
@@ -234,7 +236,8 @@ blob, takes part; an older client or server ignores the blob and everything stay
   A seat asked for is held 10 s for the player's VEHICLE node to say they sit there; the VEHICLE node
   also fills and frees seats. Asking for the wheel of a vehicle with no driver hands it over.
   A VEHICLE node that names a seat the player was not given by a request is believed only within 12 m of the vehicle's
-  last pose; the wheel is never handed over from farther than that.
+  last pose; the wheel is never handed over from farther than that. A node that comes before the player's poses near the
+  vehicle (a script put them into a far one) waits up to 0.6 s for one, and only then counts as on foot.
 - A change of routing bucket takes effect immediately for observers of vehicle seats and vehicle/NPC ownership;
   the server does not use the previous scope tick to notify observers in a different bucket. The old and new
   owners still receive the handover itself, and an occupant and vehicle owner still receive their seat update.
@@ -260,6 +263,13 @@ blob, takes part; an older client or server ignores the blob and everything stay
   changed hands 3 s ago or more (two players pushing the same car do not pass it back and forth on every touch). Else
   the PUSH is ignored. Our copy becomes our car, simulated by our game, so it moves as we push it. An older server
   never sets bit 1 and is sent no PUSH; an older client never sends one, and pushes the copy as before.
+- Crashing into a parked car (after 0.3.6, X2): asked for at the touch, the car came a round trip after the crash, which
+  was against a copy that does not give way. To a server whose HELLO_VEHICLES answer has bit 2, a client at the wheel
+  sends the same PUSH when its car, as it goes, hits the copy within 0.6 s (at 4 m/s or more, passing less than 2.2 m
+  from its middle), at most once a second for each vehicle; the touch is still asked for as above. The server takes a
+  PUSH from farther than 12 m when the car the pusher drives and owns closes in on the vehicle: within 12 m and 0.6 s
+  of the way it makes towards it, 45 m at most, from the poses it has. The other conditions are the same. So the car is
+  ours when we hit it, our game does the crash, and the others see the car thrown. An older server never sets bit 2.
 
 Blobs (`proto/src/blob.rs`) carry resource files, script events and other messages such as vehicle deformation.
 The lane is in order, so the receiver appends pieces until one has `more` 0. Strings inside a blob are a
@@ -274,7 +284,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 5 | STOP | resource name, the whole body (no length) | server: stop it and forget its files. A restart is STOP, the new FILEs, START |
 | 8 | CHAT | client: the line (UTF-8). Server: u16 sender's player id (0: the server), string name, string line | both ways: text chat (below) |
 | 9 | HELLO_CHAT | (none) | client: I show chat. Until then the server sends this client no CHAT |
-| 10 | HELLO_VEHICLES | client: (none). Server: (none), or (0.3.0) u8 flags, bit 0 it takes PARK, bit 1 (after 0.3.5-beta.7) it takes PUSH | both ways: I take part in vehicles handed over (below) |
+| 10 | HELLO_VEHICLES | client: (none). Server: (none), or (0.3.0) u8 flags, bit 0 it takes PARK, bit 1 (after 0.3.5-beta.7) it takes PUSH, bit 2 (after 0.3.6) it takes PUSH before a crash | both ways: I take part in vehicles handed over (below) |
 | 11 | OWNER | u16 vehicle, u16 owner, u16 epoch, u8 reason | server |
 | 12 | SEAT_REQUEST | u16 vehicle, i8 seat, u8 take (0 leave, 1 take, 2 jack) | client |
 | 13 | SEAT | u16 vehicle, i8 seat, u16 player, u8 result | server |
@@ -291,7 +301,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 24 | PICKED | u32 drop id, u16 player who got it (0: gone, nobody) | server: it is no longer on the ground |
 | 25 | HELLO_LOGS | (none) | both ways: client, I can send my log (`log_upload=1`); server, keep sending it (`vimp_client_logs on`) |
 | 26 | LOG | the next whole lines of the client's log, UTF-8, at most 1024 bytes | client: appended to its file on the server (below) |
-| 27 | HELLO_NPCS | client: (none). Server: u8 the most people one player may share, u8 flags (1: hits on people are passed, `vimp_npc_damage`) | both ways: I share the game's own people (below); the server answers (servers from 0.3.5-beta.1 to this change did not) |
+| 27 | HELLO_NPCS | client: (none). Server: u8 the most people one player may share, u8 flags (1: hits on people are passed, `vimp_npc_damage`) | both ways: I share the game's own people (below). Not sent or answered for now: clients from 0.3.6 never send it and servers from 0.3.6 do not answer it (servers from 0.3.5-beta.1 to 0.3.6-beta.5 answered it always) |
 | 28 | NPC_HIT | u16 the person's entity, u16 damage, u64 weapon (as HIT) | client: our shot, blow or car took that much health from the copy of someone's person |
 | 29 | NPC_HURT | u16 the person's entity, u16 player who did it, u16 damage, u64 weapon | server, to the person's owner: hurt it |
 | 30 | HELLO_PLAYERS | (none) | client: I list every player in the server, not only the ones in my range. The server answers with PLAYERS at once. An older server ignores it |
@@ -313,7 +323,7 @@ u16 length and UTF-8. A blob over 4 MB is dropped. Kinds:
 | 57 | STREAM_CHANGED | 32-byte revision, or empty (nothing is streamed now) | server, to a client that said HELLO_STREAM_LIVE, when a resource with a `stream/` folder starts or stops. The client downloads the new list and files (`vimp stream-fetch`), gives the game the files of new names, tells the player in the chat which changed files need a new join, and says HELLO_STREAM again with the revision it took. From its second HELLO_STREAM on, the server only logs it: a game already in is never put out for its streamed files. |
 | 58 | DEVTOOLS_ASK | empty | client, from the F8 console's `nui_devtools` on a server with `vimp_nui_devtools` off: may I open DevTools on your pages? Only a server that sets `vimp_nui_devtools` is asked, and an older server ignores it. |
 | 59 | DEVTOOLS | u8: 1 the access lists allow `vimp.nui_devtools`, 0 not (or no scripts) | server, the answer to DEVTOOLS_ASK. |
-| 60 | PUSH | u16 vehicle | client, to a server whose HELLO_VEHICLES answer has bit 1: I push this vehicle no one drives; give it to me (above) |
+| 60 | PUSH | u16 vehicle | client, to a server whose HELLO_VEHICLES answer has bit 1: I push this vehicle no one drives (or, with bit 2, my car is about to hit it); give it to me (above) |
 | 61 | HELLO_SEAL | 32-byte X25519 public key (RFC 7748) | client, before HELLO_CACHE: the public half of a key it made for this session. The server answers at once with HELLO_SEAL and the public half of its own fresh key, and both work out the session key: HMAC-SHA256 under `VI:MP session 1` of the shared secret, the client's half and the server's half (proto/src/session.rs, client/sessionseal.h). The server then sends FILE_KEY_SEALED in place of FILE_KEY and FILE_SEALED in place of FILE, so neither the file key nor a file crosses the network in the clear. Both halves are new at every join: each player and each session has its own key. An older server ignores it and sends FILE_KEY; an older client never says it and is sent FILE_KEY, as before. |
 | 62 | FILE_KEY_SEALED | 48 bytes: the file key XORed with the ChaCha20 stream of (HMAC(session, `file key stream`), nonce 0, counter 1), then the first 16 bytes of HMAC(HMAC(session, `file key tag`), those 32 bytes) | server, in place of FILE_KEY to a client whose HELLO_SEAL it answered, before its first FILE_REF. A client whose session key does not open it takes no key (and its cached files do not open). |
 | 63 | FILE_SEALED | as FILE: string resource, string path, then the file sealed under the file key (proto/src/seal.rs) | server, in place of FILE to a client whose HELLO_SEAL it answered: a file it asked for with FILE_WANT. The bytes are those its FILE_REF hash is of, so the client opens them in memory and keeps them in its cache as they came. |
@@ -551,7 +561,7 @@ never dispatched as a resource net event or broadcast as chat. A running resourc
 request, only the originating player gets an ordinary CHAT reply. Existing CHAT packets are unchanged.
 
 A chat line that starts with `/kick`, `/ban`, `/unban`,
-`/banlist`, `/license_links`, `/license_link`, `/license_unlink` or the name of a command a server script registered (`RegisterCommand`) is a command, not chat: it is
+`/banlist`, `/license_links`, `/license_link`, `/license_unlink`, `/record` or the name of a command a server script registered (`RegisterCommand`) is a command, not chat: it is
 not shown to anyone, and needs ACE `command.<name>` unless the command is not restricted.
 
 The optional chat mute drops ordinary incoming chat for the current connection, using existing messages without
@@ -684,8 +694,8 @@ choice of key was made before HELLO.
   jitter, duplicates); the server with simulated clients. The server tests cover the late joiner, the
   newest node, events in order and on time, range, claimed vehicles, and a real recording replayed
   and measured.
-- `wire_test.exe`: the C++ side (`client/wire.h`) against a running server, with datagrams dropped
-  both ways.
+- `wire_test`: the C++ side (`client/wire.h`) against a running server, with datagrams dropped
+  both ways. `tools/test-client.sh --server target/release/vimp-server` runs it on Linux, as every pull request does.
 
 ## Protocol Extensions (Sync Plan Phases 0–5, backwards-compatible)
 
@@ -698,6 +708,11 @@ All extensions below are negotiated via capability blobs or added as new node/ev
 | 22 | `REL_BATCH` | `u32 ack_upto`, `u32 ack_mask`, `u8 count`, `count × (u32 seq, item)` | `NET_BATCH` (bit 0) |
 | 23 | `TOKEN_WRAP` | `u32 session_token`, then inner message type byte + body | `NET_TOKEN` (bit 3) |
 | 24 | `SNAPSHOT_QUANT` | `u32 seq`, `u8 count`, `u8 flags` (bit 0: `u32 ack_upto, u32 ack_mask`; bit 1: `u32 base_seq`, delta snapshots only), then `count × (u16 net, u32 t, u8 mask, quantized fields)` | `NET_QUANT` (bit 1) |
+
+**Angles in `SNAPSHOT_QUANT`.** Heading is a u16 in steps of 360/65536 and pitch and roll are i16 hundredths, all of a
+radian (the format was drawn up for degrees; the steps are 0.3 and 0.6 degrees). A negative heading is sent as the same
+direction from 0 to 2 pi. Pitch and roll are left out only when both would be sent as 0. Up to 0.3.7-beta.1 the server
+turned a negative heading round by 360, which faces another way, and left out tilts under 0.05.
 
 **Range of `SNAPSHOT_QUANT` positions.** An absolute position is three `i24` in millimetres, so a coordinate is exact
 within +-8,388.607 m and clamped to it beyond (the entity is drawn at the edge). `testdata/rec-larp1.csv`, the one real recording we have, runs from x -2,182 to -2,154 m and
@@ -717,7 +732,7 @@ Optional `SNAPSHOT` tail `SNAP_ACK` (`u8 2`, `u32 upto`, `u32 mask`) rides after
 | 42 | `HELLO_OBJECTS` | client: optional `u8 flags` (`OBJECTS_TRUE_BROKEN` = 1: it reports an object as broken only when `HAS_OBJECT_BEEN_BROKEN` says so); server: empty | both ways (S4). A client that sends no flags (before this) read `GET_OBJECT_FRAGMENT_DAMAGE_HEALTH`, which is 0 for every object that does not break, and reported those as broken: the server sends it the broken objects as before but ignores its `OBJ_STATE` |
 | 43 | `OBJ_STATE` | `u32 model`, `f32 x, y, z`, `u8 state` (`OBJ_BROKEN`, `OBJ_LOOTED`, `OBJ_FRAG`), `u8 frag_idx`, `u16 flags` | both ways (S4) |
 | 44 | `NPC_RELEASE` | `u16 net` | client -> server (`vimp_npc_handover`, S10) |
-| 45 | `HELLO_TRAFFIC` | client: empty; server: `u8 max_traffic`, `u8 max_parked`, `u8 flags` (bit 0 handover, bit 1 parked) | both ways (S13–S16): the server answers always (servers from 0.3.5-beta.1 to this change did not). Where two players meet, one game makes the cars, as for people ("The game's own people"), with `traffic_radius` + 25 m as the keep range; the others drop theirs (GONE) and remove them with the people in them who are not players. A traffic or parked car a player drives is that player's car from then on: the server forgets its traffic kind (handed over and kept like any player's car), clients forget it on its KIND_OWNER, and a game that gets into a car it shares as traffic sends GONE for it before claiming it as its own |
+| 45 | `HELLO_TRAFFIC` | client: empty; server: `u8 max_traffic`, `u8 max_parked`, `u8 flags` (bit 0 handover, bit 1 parked) | both ways (S13–S16). Not sent or answered for now: clients from 0.3.6 never send it and servers from 0.3.6 do not answer it, so the game's own cars are not shared (servers from 0.3.5-beta.1 to 0.3.6-beta.5 answered it always). Where two players meet, one game makes the cars, as for people ("The game's own people"), with `traffic_radius` + 25 m as the keep range; the others drop theirs (GONE) and remove them with the people in them who are not players. A traffic or parked car a player drives is that player's car from then on: the server forgets its traffic kind (handed over and kept like any player's car), clients forget it on its KIND_OWNER, and a game that gets into a car it shares as traffic sends GONE for it before claiming it as its own |
 | 46 | `TRAFFIC_RELEASE` | `u16 net` | client -> server (`vimp_traffic_handover`, S16) |
 | 47 | `HELLO_CRIME` | empty | both ways (S17–S21) |
 | 48 | `CRIME_EVENT` | `u8 kind` (1..6 robbery/register/safe/alarm), `u32 loc_hash`, `f32 x, y, z`, `u8 state`, `u16 actor_net` | both ways (S17–S21) |

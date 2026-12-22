@@ -1,11 +1,15 @@
 [package]
 name = "vimp-bot"
-version = "0.3.6"
+version = "0.3.7-beta.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
 [dependencies]
 vimp-proto = { path = "../proto" }
+
+# The lanes are checked against the real server, in memory (tests/lanes_observed.rs).
+[dev-dependencies]
+vimp-server = { path = "../server" }
 
 [build-dependencies]
 embed-resource = "3"

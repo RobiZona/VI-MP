@@ -71,9 +71,13 @@ inline bool startsRunning(float ownMps, float drawnMps, float newestMps, uint8_t
 }
 // A walk sets off at a walk's pace at least: ordered at its player's first poses (0.4 m/s, blend 0.35) the copy stood for
 // up to 2 s and was 4 m behind a walk that catches up 0.3 m a second.
-constexpr float kWalkStart = 0.9f;
-inline float walkStart(float blend, float ownMps, float drawnMps) {
-    return drawnMps > 0.3f && ownMps < kStartShare * drawnMps ? std::fmax(blend, kWalkStart) : blend;
+// Under blend 1.55 the game sets off slowly: over 1.05 m/s after 1.5 s, and the copy of a 1.75 m/s walk was 2 m behind.
+// From 1.55 up it takes 0.9 s (a person 0.4), so a walk that is over 1 m/s sets off at 1.6. A slower one does not: its
+// copy went 1.9 m ahead of a 0.8 m/s walk (measured in the game, 2026-12-21).
+constexpr float kWalkStart = 0.9f, kBriskStart = 1.6f, kBriskMps = 1.0f;
+inline float walkStartBlend(float newestMps) { return newestMps > kBriskMps ? kBriskStart : kWalkStart; }
+inline float walkStart(float blend, float ownMps, float drawnMps, float newestMps) {
+    return drawnMps > 0.3f && ownMps < kStartShare * drawnMps ? std::fmax(blend, walkStartBlend(newestMps)) : blend;
 }
 // The speed a copy is to go at to close a gap along its way (m, 0 and up): 0.6 m/s a metre, and for a run 0.8 more for
 // each metre over kCatchFromM: 2 m behind a run of 5.0 it was held at 6.2 while the game's top is 7.2. (No faster: a
@@ -119,9 +123,19 @@ inline bool lettingGo(uint8_t newestGait, float newestMps, float brakeMps2) {
 }
 inline float brakePath(float mps) { return 0.08f * mps * mps; }  // measured on a player: 1.9 m from 4.8 m/s, 0.8 from 2.9
 // wayM: from the copy to where its player will stand (its newest pose and brakePath from there).
-inline bool brakeNow(float ownMps, float wayM) { return ownMps > 2.4f && wayM <= brakePath(ownMps) + 0.1f * ownMps; }
+// A walk brakes as soon as its player lets go: a walking copy takes as long to stop as its player, and one that waited
+// went 1.1 m past the spot (1.4 at most) and walked back; braked at once it stands 0.14 m short of it. Only when the
+// stick is let go (released), not when a run slows down to a walk: that player goes on.
+constexpr float kWalkBrakeMps = 1.0f, kRunBrakeMps = 2.4f;
+inline bool brakeNow(float ownMps, float wayM, bool released) {
+    return ownMps > kRunBrakeMps ? wayM <= brakePath(ownMps) + 0.1f * ownMps : released && ownMps > kWalkBrakeMps;
+}
 // Its player goes on after all: over the slowest it went since. (Any single pose that slows less is not that.)
-inline bool goesOn(float newestMps, float slowestMps) { return newestMps > slowestMps + 0.8f; }
+// Or it slowed down to a walk and walks on at a steady pace (slowsMps2 under 1): that copy stopped with its brake and
+// stood 2.5 s, until the brake timed out, 4 m behind. (With no brake at all for it, the copy went 1.5 m ahead.)
+inline bool goesOn(float newestMps, float slowestMps, uint8_t newestGait, float slowsMps2) {
+    return newestMps > slowestMps + 0.8f || (newestGait != STILL && newestMps > kBriskMps && slowsMps2 < 1.0f);
+}
 
 // Close a standing jump's height error over about 100 ms. Limit the correction
 // after missed poses and don't keep injecting upward speed at the apex.
@@ -133,6 +147,20 @@ inline float standingJumpVz(float heightError, float senderVz) {
 
 inline float standingJumpGain(float distance) {
     return distance > 0.15f ? 1.5f / distance : 10.0f;
+}
+
+// The copy's jump rises sooner after its order than its player does after IS_PED_JUMPING: ordered at once it was over
+// before its player reached the top (12 cm of 17).
+constexpr uint32_t kStandingJumpDelayMs = 120;
+// From the first frame of the jump animation the way forward is held (standingJumpGain); the height is matched only
+// from here on, so that the take-off keeps its own rise.
+constexpr uint64_t kStandingJumpLiftMs = 80;
+inline bool standingJumpLifts(uint64_t sinceAnimMs) { return sinceAnimMs >= kStandingJumpLiftMs; }
+// A standing jump still in the air when jump_hold_ms ends is held until it lands or its player moves off, 1.4 s at
+// most: let go in the air it walked on, up to 0.8 m from its spot.
+constexpr uint64_t kStandingJumpMaxMs = 1400;
+inline bool standingJumpHeld(bool animated, bool landed, float senderMps, uint64_t sinceJumpMs) {
+    return animated && !landed && senderMps < 0.5f && sinceJumpMs < kStandingJumpMaxMs;
 }
 
 }  // namespace gait

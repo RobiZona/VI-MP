@@ -194,7 +194,7 @@ Pick a large, level site; these are scripted paths, not collision avoidance or n
 
 | Suite | Motion |
 | --- | --- |
-| mixed | Repeat all 29 available actions in order, then truncate to the requested count. |
+| mixed | Repeat 29 actions in order (all but the scripted lanes, so results stay comparable), then truncate to the requested count. |
 | crowd | Compact rows of eight repeating foot actions. Try 64, 128 and 200 players. |
 | traffic | Repeated driving, boarding, steering, lights, doors and parking lanes. |
 | chase | Pairs drive the same straight route with a 12 m head start, then reverse. No pursuit AI. |

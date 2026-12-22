@@ -57,6 +57,21 @@ The client never calls that instruction site. For a clean VDF1 packet, a clean t
 If the target has points, the client uses the same checked restore with the model's rest positions.
 This keeps body geometry separate from engine, tyre and component repairs.
 
+## References for the game's own entities
+
+`client/clearworld.h` makes the 16-byte reference natives take from an entity pointer of the pools. Only on build 1.0.2.1.
+
+| RVA | Use and check | Status |
+|---|---|---|
+| 0x002A6520 | `void (entity, Entity* out, int mode)`. Mode 0: the reference the entity has, else none. Mode 2: makes one. Each is resolved back with 0x00C51680 before use. | seen |
+| 0x098F84A0 | Global pointer to the table of references, read by the maker at 0x00D3BB32: `+0xC` its size, `+0x10` places used (raised at 0x00D3BB77). Only read. | seen (1850 places) |
+| 0x00D3BBEF | The maker's `int3` when no place is left. Never called: `client/refbudget.h` stops making new references before it. | seen (three crashes, 0.3.6-beta.5) |
+
+The position in an entity, read to sort the pools before any reference is made: `+0x70`, `+0x74` x and y (float) from the
+cell's origin, `+0x78` z, `+0x7C`, `+0x7E` the cell (int16, 32 m each; -32768: none, the entity is attached). Compared
+with `GET_ENTITY_COORDS` in the running game, seconds apart: 1382 of 1497 entities within 0.1 m; the others were mostly
+attached, empty or moving. Only read.
+
 ## Rules for using an address
 
 1. **Check before the first call.** A function is used only if the bytes at its RVA equal its signature below, and
@@ -657,3 +672,27 @@ sets flag bit 0 and checks both copies. On failure it checks the object and comp
 the saved fields. A verification mismatch also refreshes the old plate. A game call fault skips that refresh.
 An unsupported build, a fault or a failed restore disables plate access for the session. No vehicle pointer
 survives the call.
+
+## Vehicle sign text (`client/signtext.h`)
+
+The item list and the component traits come from letilav0's VISE research (MIT, above: section 2 of the same
+document). The text records were found with the game's own data and a read-only look at a running game. Status
+*seen* on 2026-12-21, build 1.0.2.1: a `lowline` showed `011`, a `buffalo6` `K-9` and a `stanierg2` `SRT` on the roof,
+none of them in the game's list, which has 150 items in the slot `sign_emg_number`.
+
+| RVA | Name in the client | What it is |
+|---|---|---|
+| `0x0AB83EB8` | `kItems` | Pointer to the item list: `u32` count at `+0x14`, `u32` offsets at `+0x18` |
+| `0x0AB83EC0` | `kItemBase` | Pointer the offsets are added to |
+
+An item: metadata at `+0x10` (its slot at `+0x0C`), `u8` valid at `+0x19`, hash at `+0x20`, `u32` components at
+`+0x2C`, their array at `+0x30`, their traits at `+0x50`. `+0x70` and `+0x71` say how many entries of each array to
+skip. A component's record is at `+0x10`. Trait `0x48` (plain text) has one string at record `+0x10`; trait `0x64` (a
+sticker) has strings at `+0x10`, `+0x20` and `+0x30`: a prefix and the text. A string is 16 bytes: up to 15
+characters in place, the last byte `0x80 | length`.
+
+A livery with the sign draws the text of the item in the vehicle's sign slot when it is first fitted. After that neither
+another item, another livery nor `SET_VEHICLE_FIXED` changes what is drawn, and the slot of the livery cannot be
+emptied. While the item is on, the game also writes the text at the start of the plate and keeps it there. The client
+writes only strings that hold the item's text, reads each one back, and puts the game's texts back when it leaves a
+server.

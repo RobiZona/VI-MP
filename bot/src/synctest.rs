@@ -45,8 +45,28 @@
 //!            and walks off for PARK_AWAY_MS while its car stands with no one in it, then gets back in and parks
 //!            at the near end the same way: how a parked car of someone else rests in your game
 //!
-//! `synctest:go` [player, x, y, z, heading (degrees), length, gap] places the lanes in front of a player standing at
-//! x, y, z facing that way and starts them over; `synctest:stop` stops every bot where it is. All of it is what a
+//! Optional lanes that follow a script (stunts.rs). Lanes in a pair need each other, both have to be selected:
+//!   crouchshoot stands with a pistol, crouches, shoots from there, creeps on aiming and shooting, creeps back
+//!   strafeshoot steps from side to side while it aims and shoots down its lane
+//!   swap     changes what it holds every 1.5 s: pistol, rifle, knife, nothing
+//!   duel, victim  duel shoots victim twice in the body and once in the head, with real hits: victim's health goes
+//!            down with each one it is told of, it dies, and stands up again after 4 s
+//!   brawl, rival  a fist fight at arm's length with moves and hits both ways, then brawl draws a knife
+//!   grab, held    grab takes hold of held, drags them back 3 m and throws them to the ground
+//!   throw    throws a grenade down its lane; it goes off where it landed 1.5 s later
+//!   fall     is put 6 m up and falls (a teleport, then the falling motion)
+//!   ragdoll  runs, is knocked down and slides, gets up and walks back
+//!   climb    climbs on the roof of its own car, parked across the lane, stands there and drops off
+//!   cover    runs to its own car, parked across the lane, takes cover behind it, shoots over it and runs back
+//!   swim     swims to and fro (the resource places it in the water, `Config.water`; on dry ground only its messages count)
+//!   chute    is put 60 m up, falls free, opens its parachute and lands
+//!   drift    laps past the far end with the tail out, the wheel turned against it and the handbrake pulled for a while
+//!   driveby, gunner  laps in one car: driveby drives and shoots out of its window, gunner sits beside and shoots too
+//!            (driveby can be alone; gunner needs it)
+//!   jumpout  gets in, drives off, jumps out at speed and rolls, then walks to its car and brings it back
+//!
+//! `synctest:go` [player, x, y, z, heading (degrees), length, gap, alone] places the lanes in front of a player
+//! standing at x, y, z facing that way and starts them over (`alone` 1: a place for this lane only, straight ahead); `synctest:stop` stops every bot where it is. All of it is what a
 //! player's game sends: poses at 20 a second with the gait flags, the MOTION node, EVENT_JUMP, the WEAPON node with
 //! the point aimed at, the LOADOUT node (what it carries), EVENT_SHOOT, EVENT_MELEE, a car of its own (CLAIM),
 //! EVENT_ENTER_VEHICLE / EVENT_LEAVE_VEHICLE, the VEHICLE node, the car's CONTROLS and its VEHSTATE (lights, siren,
@@ -54,14 +74,17 @@
 
 use vimp_proto::client::Client;
 use vimp_proto::{
+    explosion, projectile, EVENT_EXPLOSION, EVENT_PROJECTILE, MOTION_DEAD,
     appearance, controls, health, melee, motion, shot, shot_group, vehicle, weapon, Pose, ENTITY_VEHICLE, EVENT_ENTER_VEHICLE,
     EVENT_JUMP, EVENT_LEAVE_VEHICLE, EVENT_MELEE, EVENT_RELOAD, EVENT_SHOOT, EVENT_TELEPORT, F_DUCK, F_JUMP, F_VEHICLE,
     MB_DUCK, MB_ENTERING, MB_INJURED, MB_LEAVING, MOTION_IDLE, MOTION_JUMP, MOTION_RUN, MOTION_SPRINT, MOTION_VEHICLE, MOTION_WALK,
     blob, NODE_APPEARANCE, NODE_CONTROLS, NODE_HEALTH, NODE_PLATE,
-    NODE_LOADOUT, NODE_MOTION, NODE_VEHICLE, NODE_VEHSTATE, NODE_WEAPON,
+    NODE_IDENTITY, NODE_LOADOUT, NODE_MOTION, NODE_VEHICLE, NODE_VEHSTATE, NODE_WEAPON,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+use crate::stunts::{self, Act, Cue};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
     Walk,
     Run,
@@ -92,6 +115,26 @@ pub enum Kind {
     TyreWindow,
     Dirt,
     Park,
+    CrouchShoot,
+    StrafeShoot,
+    Swap,
+    Duel,
+    Victim,
+    Brawl,
+    Rival,
+    Grab,
+    Held,
+    Throw,
+    Fall,
+    Ragdoll,
+    Climb,
+    Cover,
+    Swim,
+    Chute,
+    Gunner,
+    Drift,
+    DriveBy,
+    JumpOut,
 }
 
 /// Left to right, as the player sees them.
@@ -118,12 +161,24 @@ const OPTIONAL_LANES: [Kind; 14] = [
     Kind::Doors, Kind::Lights, Kind::VehHealth, Kind::Detach, Kind::TyreWindow, Kind::Dirt, Kind::Park,
 ];
 
+/// The lanes that follow a script (stunts.rs), optional too. Pairs stand side by side.
+pub const STUNTS: [Kind; 20] = [
+    Kind::CrouchShoot, Kind::StrafeShoot, Kind::Swap, Kind::Duel, Kind::Victim, Kind::Brawl, Kind::Rival, Kind::Grab,
+    Kind::Held, Kind::Throw, Kind::Fall, Kind::Ragdoll, Kind::Climb, Kind::Cover, Kind::Swim, Kind::Chute, Kind::Gunner,
+    Kind::Drift, Kind::DriveBy, Kind::JumpOut,
+];
+
 /// Canonical left-to-right order; optional foot lanes go before all vehicle lanes.
 pub fn available_lanes() -> impl Iterator<Item = Kind> {
     LANES.iter().copied().filter(|lane| !lane.has_car())
-        .chain(OPTIONAL_LANES.into_iter().filter(|lane| !lane.has_car()))
+        .chain(OPTIONAL_LANES.into_iter().chain(STUNTS).filter(|lane| !lane.has_car()))
         .chain(LANES.iter().copied().filter(|lane| lane.has_car()))
-        .chain(OPTIONAL_LANES.into_iter().filter(|lane| lane.has_car()))
+        .chain(OPTIONAL_LANES.into_iter().chain(STUNTS).filter(|lane| lane.has_car()))
+}
+
+/// The lanes `--suite mixed` repeats: the scripted ones are left out, so netbench's numbers stay comparable.
+pub fn suite_lanes() -> impl Iterator<Item = Kind> {
+    available_lanes().filter(|lane| !lane.is_stunt())
 }
 
 pub fn select_lanes(text: &str) -> Result<Vec<Kind>, String> {
@@ -136,8 +191,11 @@ pub fn select_lanes(text: &str) -> Result<Vec<Kind>, String> {
         }
         requested.push(lane);
     }
-    if requested.contains(&Kind::Melee) && !requested.contains(&Kind::Shoot) {
-        return Err("the melee lane needs its shoot partner; select both melee and shoot".into());
+    for (lane, partner) in requested.iter().filter_map(|lane| Some((*lane, lane.partner()?))) {
+        if !requested.contains(&partner) {
+            let (a, b) = (lane.name(), partner.name());
+            return Err(format!("the {a} lane needs its {b} partner; select both {a} and {b}"));
+        }
     }
     Ok(available_lanes().filter(|lane| requested.contains(lane)).collect())
 }
@@ -174,10 +232,53 @@ impl Kind {
             Kind::TyreWindow => "tyrewindow",
             Kind::Dirt => "dirt",
             Kind::Park => "park",
+            Kind::CrouchShoot => "crouchshoot",
+            Kind::StrafeShoot => "strafeshoot",
+            Kind::Swap => "swap",
+            Kind::Duel => "duel",
+            Kind::Victim => "victim",
+            Kind::Brawl => "brawl",
+            Kind::Rival => "rival",
+            Kind::Grab => "grab",
+            Kind::Held => "held",
+            Kind::Throw => "throw",
+            Kind::Fall => "fall",
+            Kind::Ragdoll => "ragdoll",
+            Kind::Climb => "climb",
+            Kind::Cover => "cover",
+            Kind::Swim => "swim",
+            Kind::Chute => "chute",
+            Kind::Gunner => "gunner",
+            Kind::Drift => "drift",
+            Kind::DriveBy => "driveby",
+            Kind::JumpOut => "jumpout",
         }
     }
     pub fn has_car(self) -> bool {
-        matches!(self, Kind::Car | Kind::CarRide | Kind::Park) || self.parked()
+        matches!(self, Kind::Car | Kind::CarRide | Kind::Park | Kind::Drift | Kind::DriveBy | Kind::JumpOut | Kind::Climb | Kind::Cover)
+            || self.parked()
+    }
+    /// It follows a script (stunts.rs).
+    pub fn is_stunt(self) -> bool {
+        STUNTS.contains(&self)
+    }
+    /// The lane it cannot do its thing without: who it fights, holds or rides with.
+    pub fn partner(self) -> Option<Kind> {
+        match self {
+            Kind::Melee => Some(Kind::Shoot),
+            Kind::Duel => Some(Kind::Victim),
+            Kind::Victim => Some(Kind::Duel),
+            Kind::Brawl => Some(Kind::Rival),
+            Kind::Rival => Some(Kind::Brawl),
+            Kind::Grab => Some(Kind::Held),
+            Kind::Held => Some(Kind::Grab),
+            Kind::Gunner => Some(Kind::DriveBy),
+            _ => None,
+        }
+    }
+    /// It deals or takes real damage (KIND_HIT, KIND_HURT).
+    pub fn fights(self) -> bool {
+        matches!(self, Kind::Duel | Kind::Victim | Kind::Brawl | Kind::Rival | Kind::Grab | Kind::Held)
     }
     /// Its car stays where it is (the wheel and the lights are what to watch).
     fn parked(self) -> bool {
@@ -694,8 +795,15 @@ fn foot_script(kind: Kind, elapsed: u64, length: f32, gap: f32) -> FootSample {
 }
 
 /// GTA heading (radians, 0 = north (+y), counter-clockwise) of a direction.
-fn heading_of(dx: f32, dy: f32) -> f32 {
-    (-dx).atan2(dy)
+pub fn heading_of(dx: f32, dy: f32) -> f32 {
+    as_the_game((-dx).atan2(dy))
+}
+
+/// The same angle from 0 to 2 pi, as the game gives headings: a negative one may be read as another way.
+pub fn as_the_game(heading: f32) -> f32 {
+    let h = heading.rem_euclid(std::f32::consts::TAU);
+    // Just under 0 it rounds up to the whole turn.
+    if h < std::f32::consts::TAU { h } else { 0.0 }
 }
 
 /// Where the lanes are: the player's spot, the way they face and the lanes' size.
@@ -707,6 +815,8 @@ pub struct Field {
     pub right: [f32; 2],
     pub length: f32,
     pub gap: f32,
+    /// The place is this lane's own (`swim`, in the water): straight ahead, wherever the others' lanes are.
+    pub alone: bool,
 }
 
 impl Field {
@@ -720,12 +830,16 @@ impl Field {
             right: [fwd[1], -fwd[0]],
             length: if length >= 5.0 { length } else { LENGTH_M },
             gap: if gap >= 1.5 { gap } else { GAP_M },
+            alone: false,
         }
     }
 
     /// How far to the player's right lane `i` runs (negative: to the left). The people's lanes are centred on the
     /// player; the car lanes come after them on the right.
     fn lane_x(&self, i: usize, people: usize, total: usize) -> f32 {
+        if self.alone {
+            return 0.0;
+        }
         if people == 0 {
             return (i as f32 - (total as f32 - 1.0) / 2.0) * (self.gap + CAR_GAP_EXTRA);
         }
@@ -736,6 +850,13 @@ impl Field {
             let last = (people as f32 - 1.0 - mid) * self.gap;
             last + (i - people + 1) as f32 * (self.gap + CAR_GAP_EXTRA)
         }
+    }
+
+    /// In front of the middle of the row, the circles beside it too: from there every lane of a long row is near enough for all its poses (the
+    /// server sends fewer of who is far). The player who starts the lanes stands before the people's lanes instead.
+    pub fn middle(&self, people: usize, total: usize) -> [f32; 3] {
+        let x = (self.lane_x(0, people, total) - stunts::BESIDE_M + self.lane_x(total.saturating_sub(1), people, total)) / 2.0;
+        self.at(x, -START_M)
     }
 
     /// The point `along` metres down lane `i` (0: its near end), at the player's height.
@@ -784,7 +905,8 @@ struct Car {
 
 pub struct Lane {
     pub kind: Kind,
-    quiet: bool,
+    /// Prints nothing.
+    pub quiet: bool,
     plate_number: usize,
     index: usize,
     lane_count: usize,
@@ -808,7 +930,7 @@ pub struct Lane {
     melee_at: u64,
     /// rifle, steer, ambulance: when its rounds started.
     since: u64,
-    /// melee: the net id of the one it fights (sync-shoot), set by main.rs once it sees it; 0 until then.
+    /// The net id of its partner's bot (`Kind::partner`), set by `find_partner` once it sees it; 0 until then.
     pub partner: u16,
     weapon_sent: (u64, bool),
     /// reload: the last shot fired before a reload (round x RELOAD_SHOTS + its number).
@@ -839,6 +961,30 @@ pub struct Lane {
     /// When it last sent its dents, and whether the server sent them back (accepted).
     dent_at: u64,
     dent_ok: bool,
+    script: Script,
+}
+
+/// What a scripted lane (stunts.rs) keeps between two sends.
+#[derive(Default)]
+struct Script {
+    /// How far its script was at the last send (ms since its start).
+    elapsed: Option<u64>,
+    stopped: bool,
+    /// The server answered HELLO_COMBAT: it takes hits.
+    combat_ready: bool,
+    /// HURTs told and not yet felt: damage.
+    hurts: Vec<u16>,
+    hp: i16,
+    /// Dead until then.
+    dead_until: Option<u64>,
+    entering: bool,
+    seated: bool,
+    /// The vehicle it is getting into or sits in.
+    ride: u16,
+    /// gunner: the car it rode before it started over, which its driver lets go: not the one to get into now.
+    old_ride: u16,
+    /// Where its last pose was.
+    at: Option<[f32; 3]>,
 }
 
 /// The model key in a VDF1 shape ("VDF1", u32 build, u64 model, ...), if it looks like one.
@@ -931,7 +1077,41 @@ impl Lane {
             dent_revision: 0,
             dent_at: 0,
             dent_ok: false,
+            script: Script::default(),
         }
+    }
+
+    /// Once in: says what its lane needs of the server besides poses and nodes.
+    pub fn hello(&self, cl: &mut Client) {
+        if self.kind.fights() {
+            cl.send_blob(blob::KIND_HELLO_COMBAT, &[]);
+        }
+    }
+
+    /// Looks for its partner's bot by name. The name once it is found, to say so.
+    pub fn find_partner(&mut self, cl: &Client, name: Option<&str>) -> Option<String> {
+        if self.partner != 0 {
+            return None;
+        }
+        let want = name.map_or_else(|| self.kind.partner().map(bot_name), |n| Some(n.to_owned()))?;
+        let is = |r: &vimp_proto::client::Remote| r.nodes.get(&NODE_IDENTITY).is_some_and(|n| n.1 == want.as_bytes());
+        self.partner = *cl.remotes.iter().find(|(_, r)| is(r))?.0;
+        Some(want)
+    }
+
+    /// A blob from the server; true when it was for this lane.
+    pub fn on_blob(&mut self, kind: u8, body: &[u8]) -> bool {
+        match kind {
+            blob::KIND_HELLO_COMBAT if self.kind.fights() => self.script.combat_ready = true,
+            blob::KIND_HURT if self.kind.fights() => {
+                if let Some((from, damage, _)) = blob::read_hurt(body) {
+                    self.say(&format!("hurt: {damage} by #{from}"));
+                    self.script.hurts.push(damage);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Its car's plate: SYNC and the lane's number, so a copy shows which bot it belongs to.
@@ -1046,11 +1226,17 @@ impl Lane {
     /// `synctest:go`: the lanes in front of a player at `origin` facing `heading`; this lane starts over. A car lane
     /// lets its old car go and takes a new one (the resource hides every car on the lanes first, its own too).
     pub fn go(&mut self, cl: &mut Client, id: u16, field: Field, now: u64) {
-        if self.last.is_some() && !self.kind.has_car() {
+        if self.kind.is_stunt() {
+            self.before_lineup = self.script.at;
+        } else if self.last.is_some() && !self.kind.has_car() {
             self.before_lineup = Some(self.pos());
         }
         if self.car.seated {
             self.leave_car(cl, id, now);
+        } else if self.script.seated {
+            // gunner: out of its driver's car.
+            cl.event(id, EVENT_LEAVE_VEHICLE, self.script.ride.to_le_bytes().to_vec(), now);
+            cl.set_node(id, NODE_VEHICLE, vehicle(0, 0));
         }
         self.release_car(cl);
         self.field = Some(field);
@@ -1069,7 +1255,18 @@ impl Lane {
         self.melee_on = false;
         self.since = now + 1_000;
         let k = self.kind;
+        self.script = Script {
+            combat_ready: self.script.combat_ready,
+            hp: stunts::HEALTHY,
+            old_ride: if self.script.ride != 0 { self.script.ride } else { self.script.old_ride },
+            at: self.script.at,
+            ..Script::default()
+        };
+        if k.fights() {
+            cl.set_node(id, NODE_HEALTH, health(stunts::HEALTHY, false));
+        }
         self.step = match k {
+            _ if k.is_stunt() => Step::Stand,
             _ if k.stands() => {
                 if k == Kind::Jump || k == Kind::Melee {
                     // Facing the player.
@@ -1089,7 +1286,7 @@ impl Lane {
                 Step::Pause { until: now + PAUSE_MS, to_far: true }
             }
         };
-        if k.has_car() && k != Kind::CarRide {
+        if k.has_car() && k != Kind::CarRide && !k.is_stunt() {
             // It starts at its door, so it gets in at once.
             self.side = -1.4;
         }
@@ -1103,6 +1300,11 @@ impl Lane {
             cl.event(id, EVENT_MELEE, melee(0, 0, 0, self.pos(), 0), now);
         }
         self.car.speed = 0.0;
+        if self.kind.is_stunt() {
+            self.script.stopped = true;
+            self.say("stopped");
+            return;
+        }
         if self.kind == Kind::Injured {
             cl.set_node(id, NODE_HEALTH, health(164, false));
         }
@@ -1111,7 +1313,10 @@ impl Lane {
     }
 
     fn lane_x(&self, f: Field) -> f32 {
-        f.lane_x(self.index, self.foot_lanes, self.lane_count)
+        match stunts::beside_the_lanes(self.kind) {
+            Some(x) if !f.alone => f.lane_x(0, self.foot_lanes, self.lane_count) + x,
+            _ => f.lane_x(self.index, self.foot_lanes, self.lane_count),
+        }
     }
 
     fn at(&self, f: Field, along: f32) -> [f32; 3] {
@@ -1230,6 +1435,10 @@ impl Lane {
                     self.say(&format!("dent: sent on car {net} (revision {})", self.dent_revision));
                 }
             }
+        }
+        if k.is_stunt() {
+            self.stunt(cl, id, now, f);
+            return;
         }
         let car = self.car.net.unwrap_or(0);
         let lane_h = heading_of(f.fwd[0], f.fwd[1]);
@@ -1412,11 +1621,10 @@ impl Lane {
                 Kind::Turn => {
                     // Hold each direction for a second while the pose stays at the same position.
                     let quarter = (now.saturating_sub(self.since) / 1_000) % 4;
-                    let (sin, cos) = (lane_h + quarter as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
-                    self.heading = sin.atan2(cos);
+                    self.heading = as_the_game(lane_h + quarter as f32 * std::f32::consts::FRAC_PI_2);
                 }
                 Kind::Melee => {
-                    if now >= self.melee_at {
+                    if now >= self.melee_at && self.partner != 0 {
                         self.melee_on = !self.melee_on;
                         self.melee_at = now + if self.melee_on { MELEE_ON_MS } else { MELEE_OFF_MS };
                         let p = self.pos();
@@ -1621,6 +1829,256 @@ impl Lane {
     }
 }
 
+/// Scripted lanes: a send later than this after the last skips what it should have said in between, no catch-up burst.
+const LATE_MS: u64 = 500;
+/// gunner: how far behind its driver it sees the car it sits in.
+const RIDE_BEHIND_MS: u32 = 250;
+/// A scripted lane that starts over further than this from where it was says so (EVENT_TELEPORT): at a car's door even
+/// a few metres on foot are the wrong side of it.
+const STUNT_LINEUP_M: f32 = 1.0;
+
+impl Lane {
+    /// One send of a scripted lane (stunts.rs): where its script has it now, what it holds and does, and what it says at
+    /// this moment.
+    fn stunt(&mut self, cl: &mut Client, id: u16, now: u64, f: Field) {
+        let k = self.kind;
+        let was = self.script.elapsed;
+        let mut elapsed = now.saturating_sub(self.since);
+        if self.script.stopped {
+            elapsed = was.unwrap_or(0);
+        } else if now >= self.since {
+            self.script.elapsed = Some(elapsed);
+        }
+        let act = stunts::act(k, elapsed, f.length, f.gap);
+        let lane_h = heading_of(f.fwd[0], f.fwd[1]);
+        // A point of the lane's frame in the world, a direction of it, and a heading.
+        let lane = |lane: &Lane, p: [f32; 3]| {
+            let mut w = lane.at(f, p[0]);
+            for (i, v) in w.iter_mut().take(2).enumerate() {
+                *v += f.right[i] * p[1];
+            }
+            w[2] += p[2];
+            w
+        };
+        let turn = |yaw: f32| as_the_game(lane_h + yaw);
+        // How fast, from where the script was one send before; a jump of the script (a teleport) has no speed.
+        let before = stunts::act(k, elapsed.saturating_sub(50), f.length, f.gap);
+        let speed = |a: [f32; 3], b: [f32; 3]| {
+            let v = [(a[0] - b[0]) * 20.0, (a[1] - b[1]) * 20.0, (a[2] - b[2]) * 20.0];
+            if self.script.stopped || v.iter().any(|v| v.abs() > 40.0) {
+                return [0.0; 3];
+            }
+            [f.fwd[0] * v[0] + f.right[0] * v[1], f.fwd[1] * v[0] + f.right[1] * v[1], v[2]]
+        };
+        let mut vel = speed([act.along, act.side, act.up], [before.along, before.side, before.up]);
+        let car_vel = match (act.car, before.car) {
+            (Some(a), Some(b)) => speed([a.along, a.side, 0.0], [b.along, b.side, 0.0]),
+            _ => [0.0; 3],
+        };
+        if act.seated {
+            vel = car_vel;
+        } else if before.seated {
+            vel = [0.0; 3];
+        }
+        (self.along, self.side) = (act.along, act.side);
+        self.heading = turn(act.yaw);
+        let mut pos = lane(self, [act.along, act.side, act.up]);
+
+        // Who rides with its partner is where it sees that car; until it sees one it waits.
+        let mut ride = self.car.net.unwrap_or(0);
+        if k == Kind::Gunner {
+            let driven = |r: &vimp_proto::client::Remote| r.kind == ENTITY_VEHICLE && r.owner == self.partner && !r.timeline.is_empty();
+            if !cl.remotes.contains_key(&self.script.old_ride) {
+                self.script.old_ride = 0;
+            }
+            let car = cl.remotes.iter().find(|(net, r)| self.partner != 0 && driven(r) && **net != self.script.old_ride);
+            ride = car.map_or(0, |c| *c.0);
+            // As a game does: its copy of the car is drawn a moment behind, between the poses it has.
+            let shown = cl.server_now(now).map(|t| t.wrapping_sub(RIDE_BEHIND_MS));
+            if let Some(p) = car.zip(shown).and_then(|((_, r), t)| r.timeline.at(t)) {
+                // At its door (its right), then in the seat: the car's lane is not this one's.
+                let out = if act.seated { 0.0 } else { 1.4 };
+                pos = [p.pos[0] + p.heading.cos() * out, p.pos[1] + p.heading.sin() * out, p.pos[2] + CAR_BELOW_PED];
+                (vel, self.heading) = (p.vel, p.heading);
+            } else if let Some(at) = self.script.at.filter(|_| self.partner != 0) {
+                // Until then where it is, not for a moment in its own lane.
+                pos = at;
+            }
+        }
+        if k == Kind::Gunner && ride != 0 && self.script.ride == 0 {
+            // From its own lane to the car's.
+            cl.event(id, EVENT_TELEPORT, pos.iter().flat_map(|v| v.to_le_bytes()).collect(), now);
+            self.before_lineup = None;
+        }
+        // Started over somewhere else: said before it gets in, or its copy walks there, round the car.
+        if self.before_lineup.take().is_some_and(|prev| moved(prev, pos) > STUNT_LINEUP_M) {
+            cl.event(id, EVENT_TELEPORT, pos.iter().flat_map(|v| v.to_le_bytes()).collect(), now);
+        }
+        self.script.at = Some(pos);
+        self.script.ride = if ride != 0 { ride } else { self.script.ride };
+        let carless = (k.has_car() || k == Kind::Gunner) && self.script.ride == 0;
+        if carless || (k.partner().is_some() && self.partner == 0) {
+            // No car to get into yet, or no one to fight: its script waits for them.
+            self.since = now;
+        }
+        let seat: i8 = if k == Kind::Gunner { 0 } else { -1 };
+
+        // In and out of the car: said when its game would say it.
+        let entering = act.entering && ride != 0 && !self.script.stopped;
+        if entering && !self.script.entering {
+            cl.event(id, EVENT_ENTER_VEHICLE, vehicle(ride, seat), now);
+            self.say("getting in");
+        }
+        self.script.entering = entering;
+        let seated = act.seated && ride != 0;
+        if seated != self.script.seated {
+            self.script.seated = seated;
+            self.car.seated = seated && k != Kind::Gunner;
+            if seated {
+                cl.set_node(id, NODE_VEHICLE, vehicle(ride, seat));
+                self.say("in the car");
+            } else {
+                cl.event(id, EVENT_LEAVE_VEHICLE, self.script.ride.to_le_bytes().to_vec(), now);
+                cl.set_node(id, NODE_VEHICLE, vehicle(0, 0));
+                self.say("out of the car");
+            }
+        }
+
+        let (mut flags, mut state, mut bits, mut motion_car) = (act.flags, act.motion, act.bits, 0);
+        if self.script.stopped && !seated {
+            (flags, state, bits) = (0, MOTION_IDLE, 0);
+        }
+        if entering {
+            (bits, motion_car) = (bits | MB_ENTERING, ride);
+        } else if seated {
+            (flags, state, motion_car) = (F_VEHICLE, MOTION_VEHICLE, ride);
+        }
+        let mut held = act.held;
+        let mut aim = act.aim.map(|p| lane(self, p)).filter(|_| !self.script.stopped);
+        if k == Kind::Gunner && aim.is_some() {
+            // Out of its window, wherever the car is by now.
+            aim = Some([pos[0] + self.heading.cos() * stunts::OUT_M, pos[1] + self.heading.sin() * stunts::OUT_M, pos[2]]);
+        }
+
+        // What it was told hurt it: less health, and at none it is dead until DEAD_MS later, then back where it stood.
+        for damage in std::mem::take(&mut self.script.hurts) {
+            if self.script.dead_until.is_some() {
+                continue;
+            }
+            self.script.hp = (self.script.hp - damage as i16).max(0);
+            let dead = self.script.hp == 0;
+            if dead {
+                self.script.dead_until = Some(now + stunts::DEAD_MS);
+                self.say("dead");
+            }
+            cl.set_node(id, NODE_HEALTH, health(self.script.hp, dead));
+        }
+        if self.script.dead_until.is_some_and(|t| now >= t) {
+            self.script.dead_until = None;
+            self.script.hp = stunts::HEALTHY;
+            cl.event(id, EVENT_TELEPORT, pos.iter().flat_map(|v| v.to_le_bytes()).collect(), now);
+            cl.set_node(id, NODE_HEALTH, health(stunts::HEALTHY, false));
+            self.say("alive again");
+        }
+        if self.script.dead_until.is_some() {
+            (flags, state, bits, held, aim) = (0, MOTION_DEAD, 0, 0, None);
+        }
+
+        // What it says now: the moments of its script since the last send.
+        let round = stunts::round_ms(k);
+        let intro = stunts::intro_ms(k);
+        let from = was.map_or(elapsed, |w| w + 1).max(elapsed.saturating_sub(LATE_MS));
+        if !self.script.stopped && now >= self.since && elapsed >= intro && self.script.dead_until.is_none() {
+            // A new round of a fight starts unhurt.
+            if k.fights() && k != Kind::Victim && (elapsed - intro) / round != (from.max(intro) - intro) / round {
+                self.script.hp = stunts::HEALTHY;
+                cl.set_node(id, NODE_HEALTH, health(stunts::HEALTHY, false));
+            }
+            for (at, cue) in stunts::cues(k) {
+                let due = intro + (elapsed - intro) / round * round + at;
+                if (from..=elapsed).contains(&due) {
+                    self.cue(cl, id, now, cue, pos, aim, &act);
+                }
+            }
+        }
+
+        let want = (held, aim.is_some());
+        if want != self.weapon_sent || (aim.is_some() && now.saturating_sub(self.weapon_at) >= AIM_RESEND_MS) {
+            let mut w = weapon(want.0, want.1);
+            if let Some(a) = aim {
+                let wiggle = if (now / AIM_RESEND_MS).is_multiple_of(2) { 0.0 } else { 0.001 };
+                for v in [a[0], a[1], a[2] + wiggle] {
+                    w.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            cl.set_node(id, NODE_WEAPON, w);
+            (self.weapon_sent, self.weapon_at) = (want, now);
+        }
+        if self.motion_sent != (state, bits, motion_car) {
+            cl.set_node(id, NODE_MOTION, motion(state, bits, motion_car, if motion_car != 0 { seat } else { 0 }));
+            self.motion_sent = (state, bits, motion_car);
+        }
+        cl.send_move(id, Pose { pos, heading: self.heading, vel, flags, rot: [0.0; 2], spin: None }, now);
+
+        if let (Some(net), Some(c), Some(b)) = (self.car.net, act.car, before.car) {
+            let nudge = if (now / 1000) % 2 == 1 { if c.handbrake >= 0.5 { -1.0 / 255.0 } else { 1.0 / 255.0 } } else { 0.0 };
+            cl.set_node(net, NODE_CONTROLS, controls(c.steer, c.throttle, c.brake, c.handbrake + nudge));
+            let mut at = lane(self, [c.along, c.side, 0.0]);
+            at[2] -= CAR_BELOW_PED;
+            let d = c.yaw - b.yaw;
+            let spin = if self.script.stopped || d.abs() > 1.0 { 0.0 } else { d * 20.0 };
+            (self.car.along, self.car.speed) = (c.along, car_vel[0].hypot(car_vel[1]));
+            let pose = Pose { pos: at, heading: turn(c.yaw), vel: car_vel, flags: 0, rot: [0.0; 2], spin: Some([0.0, 0.0, spin]) };
+            cl.send_vehicle_move(net, pose, now);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cue(&mut self, cl: &mut Client, id: u16, now: u64, cue: Cue, pos: [f32; 3], aim: Option<[f32; 3]>, act: &Act) {
+        let Some(f) = self.field else { return };
+        // The grenade: thrown from the shoulder, on the ground THROW_S later as far as the lane goes, 12 m at most.
+        const THROW_S: f32 = 1.5;
+        let far = f.length.min(12.0);
+        match cue {
+            Cue::Shoot => {
+                if let Some(at) = aim {
+                    cl.event(id, EVENT_SHOOT, shot(at), now);
+                    self.shots += 1;
+                }
+            }
+            Cue::Melee { on, action } => {
+                let ahead = [pos[0] - self.heading.sin(), pos[1] + self.heading.cos(), pos[2]];
+                cl.event(id, EVENT_MELEE, melee(on as u8, self.partner, act.held, ahead, action), now);
+            }
+            Cue::Hit { damage, weapon } => {
+                if self.script.combat_ready && self.partner != 0 {
+                    cl.send_blob(blob::KIND_HIT, &blob::hit(self.partner, damage, weapon));
+                    self.say(&format!("hit: {damage} on #{}", self.partner));
+                }
+            }
+            Cue::Throw => {
+                let from = [pos[0], pos[1], pos[2] + 0.6];
+                let up = (4.9 * THROW_S * THROW_S - 1.6) / THROW_S;
+                let v = [f.fwd[0] * far / THROW_S, f.fwd[1] * far / THROW_S, up];
+                // Without the model of the thing in the air: the bot does not know the grenade's, so a game that sees
+                // this plays the blast and not the flight.
+                cl.event(id, EVENT_PROJECTILE, projectile(stunts::GRENADE as u32, from, v), now);
+            }
+            Cue::Boom => {
+                let mut at = self.at(f, far);
+                at[2] -= 1.0;
+                // Above the ground, not at its level; the game's type 0 is a grenade's blast (client/boom.h).
+                at[2] += 0.2;
+                cl.event(id, EVENT_EXPLOSION, explosion(at, 0, 0), now);
+            }
+            Cue::Teleport => {
+                cl.event(id, EVENT_TELEPORT, pos.iter().flat_map(|v| v.to_le_bytes()).collect(), now);
+            }
+        }
+        self.say(&format!("stimulus: {cue:?}"));
+    }
+}
+
 /// `synctest:go`'s numbers: [player, x, y, z, heading (degrees), length, gap] -> the field (None without a place).
 pub fn field_from(nums: &[f64]) -> Option<Field> {
     if nums.len() < 4 {
@@ -1629,11 +2087,16 @@ pub fn field_from(nums: &[f64]) -> Option<Field> {
     let heading = nums.get(4).copied().unwrap_or(0.0) as f32;
     let length = nums.get(5).copied().unwrap_or(0.0) as f32;
     let gap = nums.get(6).copied().unwrap_or(0.0) as f32;
-    Some(Field::new([nums[1] as f32, nums[2] as f32, nums[3] as f32], heading.to_radians(), length, gap))
+    let field = Field::new([nums[1] as f32, nums[2] as f32, nums[3] as f32], heading.to_radians(), length, gap);
+    Some(Field { alone: nums.get(7).is_some_and(|&v| v != 0.0), ..field })
+}
+
+fn moved(prev: [f32; 3], pos: [f32; 3]) -> f32 {
+    (pos[0] - prev[0]).hypot(pos[1] - prev[1])
 }
 
 fn lineup_teleport(prev: [f32; 3], pos: [f32; 3]) -> bool {
-    (pos[0] - prev[0]).hypot(pos[1] - prev[1]) > 8.0
+    moved(prev, pos) > 8.0
 }
 
 #[cfg(test)]
@@ -1642,6 +2105,17 @@ mod tests {
 
     fn field() -> Field {
         Field::new([100.0, -50.0, 7.0], 0.0, LENGTH_M, GAP_M)
+    }
+
+    /// From 0 to 2 pi, whichever way the lanes go.
+    #[test]
+    fn headings_are_the_games() {
+        assert_eq!((as_the_game(-1.0e-9), as_the_game(-0.0)), (0.0, 0.0));
+        for i in -8..=8 {
+            let a = i as f32 * 0.7;
+            let h = heading_of(-a.sin(), a.cos());
+            assert!((0.0..std::f32::consts::TAU).contains(&h) && (h.sin() - a.sin()).abs() < 1e-5 && (h.cos() - a.cos()).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -2034,6 +2508,9 @@ mod tests {
         assert_eq!(f.gap, 4.0);
         // 90 degrees: facing west.
         assert!((f.fwd[0] + 1.0).abs() < 1e-4 && f.fwd[1].abs() < 1e-4);
+        assert!(!f.alone && f.lane_x(3, 10, 12) != 0.0);
+        let sea = field_from(&[3.0, 1.0, 2.0, 3.0, 90.0, 30.0, 4.0, 1.0]).unwrap();
+        assert_eq!((sea.lane_x(3, 10, 12), sea.lane_x(11, 10, 12), sea.lane_x(1, 0, 4)), (0.0, 0.0, 0.0));
         let d = field_from(&[3.0, 1.0, 2.0, 3.0]).unwrap();
         assert_eq!((d.length, d.gap), (LENGTH_M, GAP_M));
         assert!(field_from(&[3.0]).is_none());

@@ -10,6 +10,7 @@
 //! JUMP_MS, and the MOTION node (jump, then back to the gait). Aiming is the WEAPON node: a pistol, the aim flag and
 //! the point aimed at (the player's chest).
 
+use vimp_bot::synctest::heading_of;
 use vimp_proto::blob;
 use vimp_proto::client::Client;
 use vimp_proto::{motion, weapon, Pose, EVENT_JUMP, F_JUMP, NODE_MOTION, NODE_WEAPON};
@@ -127,11 +128,6 @@ pub struct JumpTest {
     last: Option<u64>,
     /// The player to jump in front of (the server's id), from `jumptest:go`.
     pub tester: Option<u16>,
-}
-
-/// GTA heading (0 = north, +y; counter-clockwise), radians.
-fn heading_of(dx: f32, dy: f32) -> f32 {
-    (-dx).atan2(dy)
 }
 
 impl Default for JumpTest {

@@ -871,6 +871,20 @@ if not IS_SERVER then
 			host.nui_message(json.encode(msg))
 		end
 	end
+	-- The server's loading screen (a resource with `loadscreen`, client/loadscreen.h), as in FiveM: a message to its
+	-- page, and closing it (with `loadscreen_manual_shutdown 'yes'` only this closes it, or a time limit).
+	function SendLoadingScreenMessage(msg)
+		if not host.loadscreen_message then return false end
+		host.loadscreen_message(type(msg) == 'string' and msg or json.encode(msg))
+		return true
+	end
+	function ShutdownLoadingScreenNui()
+		if host.loadscreen_close then host.loadscreen_close() end
+	end
+	-- Whether it still shows (VI:MP's own; FiveM's GetIsLoadingScreenActive is the game's).
+	function VimpIsLoadingScreenShown()
+		return host.loadscreen_up and host.loadscreen_up() or false
+	end
 	function RegisterNUICallback(name, cb)
 		local k = tostring(name)
 		nuiCallbacks[k] = cb
@@ -982,6 +996,11 @@ if not IS_SERVER then
 	function SetVehicleNumberPlateText(vehicle, text)
 		local ok = host.set_vehicle_plate(vehicle, text)
 		return ok
+	end
+	-- The number on a police car, on this game only.
+	function GetVehicleSignText(vehicle) return host.vehicle_sign(tonumber(vehicle) or 0) end
+	function SetVehicleSignText(vehicle, text)
+		return host.vehicle_sign(tonumber(vehicle) or 0, type(text) == 'number' and tostring(text) or text or '')
 	end
 	-- A prop, frozen where it is asked unless `dynamic` (FiveM's 7th argument of CreateObject is doorFlag and is
 	-- ignored). The model is the game's 64-bit key, or the model's name ('prop_bench_01a'), turned into its key here.

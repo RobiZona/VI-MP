@@ -447,6 +447,7 @@ impl Resource {
         let mut v = self.client_scripts();
         let mut extra = self.manifest.files();
         extra.extend(self.manifest.first("ui_page"));
+        extra.extend(self.manifest.first("loadscreen"));
         extra.extend(self.manifest.maps());
         for f in expand(&self.dir, &extra) {
             if !v.contains(&f) {

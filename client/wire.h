@@ -88,7 +88,7 @@ struct Pose {
     float heading = 0;
     float vel[3] = {0, 0, 0};
     uint8_t flags = 0;
-    float rot[2] = {0, 0};  // pitch, roll (degrees): a vehicle on a slope
+    float rot[2] = {0, 0};  // pitch, roll (radians, as the game gives them): a vehicle on a slope
     // How fast pitch, roll and heading turn (rad/s), as the vehicle's owner measured them. Not in the 37 bytes of
     // pose(): spin() writes it after a vehicle MOVE's epoch, and a snapshot carries it in its tail. hasSpin false: a
     // ped, or from an older client.

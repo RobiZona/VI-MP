@@ -140,6 +140,17 @@ int main() {
         check(route(WM_MOUSEWHEEL, 0, both, false) == Route::Take, "and the wheel");
         check(route(WM_XBUTTONUP, 0, cursor, false) == Route::Take, "and the side buttons");
         check(route(WM_TIMER, 0, both, false) == Route::Pass, "other messages are never touched");
+        FrameLoop fl;
+        check(!fl.owns(WM_LBUTTONDOWN, MK_LBUTTON, false) && !fl.owns(WM_LBUTTONUP, 0, false), "a click inside is the page's");
+        check(fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false) && fl.owns(WM_MOUSEMOVE, MK_LBUTTON, false) &&
+                  fl.owns(WM_LBUTTONUP, 0, false),
+              "title bar: the drag and its release stay Windows'");
+        check(!fl.owns(WM_LBUTTONUP, 0, false) && !fl.owns(WM_MOUSEMOVE, 0, false), "after it the mouse is the page's again");
+        check(fl.owns(WM_LBUTTONUP, 0, true) && fl.owns(WM_KEYDOWN, VK_ESCAPE, true), "in Windows' loop nothing is taken");
+        fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false);
+        check(!fl.owns(WM_MOUSEMOVE, 0, false) && !fl.owns(WM_LBUTTONUP, 0, false), "a release that never came is forgotten");
+        fl.owns(WM_NCLBUTTONDOWN, HTCAPTION, false);
+        check(!fl.owns(WM_LBUTTONDOWN, MK_LBUTTON, false), "the next press inside is the page's");
         check(takeRaw(true, cursor) && !takeRaw(true, Focus{false, true, true}), "raw mouse: held back unless keepInput");
         check(takeRaw(false, kb) && !takeRaw(false, kbKeep) && !takeRaw(false, cursor), "raw keyboard: only with the keyboard");
     }

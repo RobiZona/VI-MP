@@ -20,6 +20,7 @@ pub mod blob;
 pub mod client;
 pub mod latent;
 pub mod rec;
+pub mod replay;
 pub mod seal;
 pub mod session;
 pub mod sha256;
@@ -212,6 +213,9 @@ pub const NODE_LOOK: u8 = 24;
 pub const NODE_GRIME: u8 = 25;
 /// On a vehicle after HELLO_PLATES: u8 source (0 owner, 1 pinned by a server script), then 1..8 ASCII bytes.
 pub const NODE_PLATE: u8 = 26;
+/// On a player, from its owner: the chat is open to type (client/typing.h): u8 1 / 0, on each change and every 5 s
+/// while 1. The server passes it on as any node; an older client ignores it.
+pub const NODE_TYPING: u8 = 27;
 
 // Event kinds (things that happen at a moment).
 pub const EVENT_JUMP: u8 = 1;
@@ -273,7 +277,7 @@ pub struct Pose {
     pub heading: f32,
     pub vel: [f32; 3],
     pub flags: u8,
-    /// Pitch and roll, degrees (a vehicle on a slope; 0 for a ped).
+    /// Pitch and roll, radians, as the game gives them (a vehicle on a slope; 0 for a ped).
     pub rot: [f32; 2],
     /// How fast pitch, roll and heading turn, radians a second, as its owner measured them (a vehicle; `None` for a
     /// ped and from an older client). Not in the `SIZE` bytes: it rides after a vehicle's MOVE epoch
@@ -943,13 +947,17 @@ impl Msg {
             let b = c.to_le_bytes();
             w.extend_from_slice(&b[..3]);
         }
-        fn q_ang(deg: f32) -> u16 {
-            let d = if deg.is_finite() { deg.rem_euclid(360.0) } else { 0.0 };
+        // The step is 360/65536 of whatever the sender counts in. Games send radians, 0 to 2 pi; a negative heading is
+        // radians too (nobody sends negative degrees), so it goes round by 2 pi: by 360 it came out facing elsewhere.
+        fn q_ang(h: f32) -> u16 {
+            let h = if h < 0.0 { h.rem_euclid(std::f32::consts::TAU) } else { h };
+            let d = if h.is_finite() { h.rem_euclid(360.0) } else { 0.0 };
             ((d / 360.0) * 65536.0).round() as u32 as u16
         }
-        fn q_rot(deg: f32) -> i16 {
-            if deg.is_finite() {
-                (deg.clamp(-180.0, 180.0) * 100.0).round() as i16
+        // Hundredths of a radian, as games send them.
+        fn q_rot(v: f32) -> i16 {
+            if v.is_finite() {
+                (v.clamp(-180.0, 180.0) * 100.0).round() as i16
             } else {
                 0
             }
@@ -974,7 +982,9 @@ impl Msg {
                 body.extend_from_slice(&q_vel(v).to_le_bytes());
             }
             body.push(p.flags);
-            if p.rot[0].abs() >= 0.05 || p.rot[1].abs() >= 0.05 {
+            // Left out only when it would be sent as 0. (Up to 0.05, 3 degrees, was left out: a slope came as flat, and
+            // jumped on and off at that angle.)
+            if p.rot.iter().any(|v| q_rot(*v) != 0) {
                 mask |= Q_ROT;
                 body.extend_from_slice(&q_rot(p.rot[0]).to_le_bytes());
                 body.extend_from_slice(&q_rot(p.rot[1]).to_le_bytes());
@@ -2995,6 +3005,28 @@ mod tests {
         assert_eq!(wrapped.len(), raw.len() + 5);
         assert_eq!(Msg::unwrap_token(&wrapped), Some((0xDEAD_BEEF, raw)));
         assert_eq!(Msg::unwrap_token(b"VM\x04"), None);
+    }
+
+    /// Headings and tilts as games and bots send them, in radians: whatever comes out faces and leans the same way.
+    #[test]
+    fn quantized_headings_and_tilts_keep_their_direction() {
+        use std::f32::consts::{PI, TAU};
+        let round = |pose: Pose| {
+            let chunks = Msg::encode_snapshot_quant(1, &[Moved { net: 1, t: 1, pose }], None, SNAPSHOT_MAX_BYTES);
+            Msg::decode_snapshot_quant(&chunks[0], |_, _| None).unwrap().2[0].pose
+        };
+        for i in -314..=628 {
+            let heading = i as f32 / 100.0;
+            let off = (round(Pose { heading, ..Pose::default() }).heading - heading).rem_euclid(TAU);
+            assert!(off.min(TAU - off) < 0.004, "heading {heading} comes out {off} rad off");
+        }
+        for i in -100..=100 {
+            let v = i as f32 * PI / 200.0;
+            for rot in [[v, 0.0], [0.0, v], [v, -v], [v / 40.0, v / 60.0]] {
+                let got = round(Pose { rot, ..Pose::default() }).rot;
+                assert!((got[0] - rot[0]).abs() <= 0.0051 && (got[1] - rot[1]).abs() <= 0.0051, "tilt {rot:?} comes out {got:?}");
+            }
+        }
     }
 
     #[test]

@@ -28,7 +28,7 @@ list has a Join button with one for each server.
 
 - Windows runs `vimp.exe "<link>"` (`HKCU\Software\Classes\vimp`). The installer registers it, and so does every
   start of the window (any copy, a zip folder too; the last one started gets the links). Dev builds do not.
-- A public server (on the masterlist, as vimp.app's Join buttons are) with no password, room and the same version
+- A public server (on the masterlist, as vimp.app's Join buttons are) with no password, room and a version no newer than yours
   is joined at once, as its Connect button would. Any other server opens selected, with its Connect button: any
   web page can open a link, so only servers anyone could pick in the Public tab join by themselves. A server not
   in the lists lands in Direct connect after 10 s.

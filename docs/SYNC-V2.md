@@ -51,8 +51,9 @@ take FiveM's *architecture* and drive it with what we can reach: natives through
   reproduced N/M, vehicle and seat match, model and outfit match.
 - **Experiments that pick themselves:** where a native's arguments are unknown (TASK_JUMP...), the
   mirror tries each candidate in turn and the log says which works (`jump test:` lines).
-- **Record/replay:** `record=1` writes a CSV and `vimp-bot --replay` plays it as another player, so
-  the same route can be repeated after every change.
+- **Record/replay:** the server's `record` command (or `record=1` in a development client, on foot only) writes a
+  file and `vimp-bot --replay` plays it as another player, car included, so the same route can be repeated after
+  every change ([RECORDING.md](RECORDING.md)).
 
 ## Open questions, answered by probes
 

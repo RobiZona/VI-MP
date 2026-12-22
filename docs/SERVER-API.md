@@ -150,10 +150,10 @@ Resolve again after yielding; do not cache handles across a stream-out or a reus
 | `GetPlayerFromIndex(index)` | `index: integer` (0-based) | `string \| nil` | Player server ID at index. |
 | `DoesPlayerExist(id)` | `id: integer \| string` | `boolean` | True if player is connected. |
 | `GetPlayerName(id)` | `id: integer \| string` | `string \| nil` | Player display name. |
-| `GetPlayerIdentifiers(id)` | `id: integer \| string` | `string[]` | Ordered list: `license:<key>`, `license2:<key>`, `vimp:<name>`, `discord:<id>` (only a linked player's, checked: [DISCORD.md](DISCORD.md)), `ip:<addr>`. Works inside `playerConnecting`. |
+| `GetPlayerIdentifiers(id)` | `id: integer \| string` | `string[]` | Ordered list: `license:<key>`, `license2:<key>`, `vimp:<name>`, `discord:<id>` (only a linked player's, checked: [DISCORD.md](DISCORD.md)), `ip:<addr>`, `uid:<n>` (the number the player keeps on this server, [HOSTING.md](HOSTING.md#kick-and-ban); from `playerJoining` on, not while connecting). Works inside `playerConnecting`. |
 | `GetPlayerIdentifier(id, index)` | `id`, `index: integer` (0-based) | `string \| nil` | Single identifier (`0` is `license:<key>`). |
 | `GetNumPlayerIdentifiers(id)` | `id` | `integer` | Identifier count. |
-| `GetPlayerIdentifierByType(id, kind)` | `id`, `kind: 'license' \| 'license2' \| 'vimp' \| 'discord' \| 'ip'` | `string \| nil` | Preferred way to fetch `license:...`. |
+| `GetPlayerIdentifierByType(id, kind)` | `id`, `kind: 'license' \| 'license2' \| 'vimp' \| 'discord' \| 'ip' \| 'uid'` | `string \| nil` | Preferred way to fetch `license:...`. |
 | `GetPlayerEndpoint(id)` / `GetPlayerEP(id)` | `id` | `string \| nil` | Remote UDP address (`ip:port`). |
 | `GetPlayerPed(id)` | `id` | `integer` | On server, equals the player's entity/server ID. |
 | `DoesEntityExist(ent)` | `ent: integer` | `boolean` | True for connected players or tracked vehicles/NPCs. |
@@ -378,10 +378,11 @@ Commands typed in the `vimp-server` window run with `source = 0` and full permis
 | `profiler` | `record <frames>` \| `record start` \| `record stop` \| `view` \| `save <name>` | Records what each resource's scripts run, tick by tick ([profiler](CONSOLE.md#profiler)). |
 | `resmon` | — | Prints CPU time (**ms/s**, peak **ms**) and Lua memory (**KB/MB**) per resource. |
 | `say <text>` | chat message | Broadcasts a `(server)` chat line to all players. |
-| `kick <id> [reason]` | player ID | Disconnects player. Also usable from chat with ACE `command.kick`. |
-| `ban <id\|identifier> [minutes] [reason]` | ID or `license:...`, `0` = permanent | Bans player/identifier and writes `bans.json`. ACE `command.ban`. |
+| `kick <id> [reason]` | player ID or `uid:<n>` | Disconnects player. Also usable from chat with ACE `command.kick`. |
+| `ban <id\|identifier> [minutes] [reason]` | ID, `uid:<n>` (also of a player who is not on) or `license:...`, `0` = permanent | Bans player/identifier and writes `bans.json`. ACE `command.ban`. |
 | `unban <identifier\|#n>` | identifier or `#id` | Lifts ban(s). ACE `command.unban`. |
 | `banlist` | — | Lists active bans. ACE `command.banlist`. |
+| `record <id> [file]` \| `record stop [id]` \| `record list` | player ID, file name | Records what that player's game sends (and their car) into `recordings/<file>.vrec`, for `vimp-bot --replay` ([RECORDING.md](RECORDING.md)). From chat, `/record` records yourself. ACE `command.record`. |
 | `license_links` | — | Lists licenses linked to a per-server key ([SERVER-KEYS.md](SERVER-KEYS.md)). ACE `command.license_links`. |
 | `license_link <now> <old>` | two licenses | The player who has license `now` comes in as `old` from their next join. ACE `command.license_link`. |
 | `license_unlink <license>` | license | Frees a linked license (a player who changed PC links again). ACE `command.license_unlink`. |

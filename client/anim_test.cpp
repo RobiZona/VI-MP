@@ -67,6 +67,22 @@ static void motionTests() {
     CHECK(readMotion(motionData(surface), surfaceBack) && !(surfaceBack.bits & MB_UNDER) && surfaceBack != dive);
 }
 
+static void persistentTaskTests() {
+    for (uint8_t phase : {1, 2}) {
+        uint8_t stance = 4, chute = phase;
+        uint32_t scenario = 0;
+        forgetPersistentTasks(stance, chute, scenario);
+        CHECK(stance == 0 && chute == 0); // same authoritative phase must start on the replacement
+    }
+    uint8_t stance = 5, chute = 0;
+    uint32_t scenario = 0x12345678;
+    forgetPersistentTasks(stance, chute, scenario);
+    CHECK(stance == 0 && scenario == 0); // do not enter the already-playing branch
+    stance = 6; // a ladder is not owned by the persistent-task reset
+    forgetPersistentTasks(stance, chute, scenario);
+    CHECK(stance == 6 && chute == 0 && scenario == 0);
+}
+
 static void jumpTests() {
     JumpDetector j;
     // Standing: nothing.
@@ -428,6 +444,12 @@ void meleeLeashTests() {
     CHECK(meleeLeashed(false, 1.6f));
     CHECK(meleeLeashed(true, 1.0f));   // walking back: not yet
     CHECK(!meleeLeashed(true, 0.5f));  // back: fights again
+    // The fighting AI only plays its player's moves; one whose moves never come gets it after a while.
+    CHECK(meleeAiFights(true, true, 0));
+    CHECK(meleeAiFights(false, true, 0));
+    CHECK(!meleeAiFights(true, false, 60000));
+    CHECK(!meleeAiFights(false, false, kMeleeAiAfterMs - 1));
+    CHECK(meleeAiFights(false, false, kMeleeAiAfterMs));
 }
 int main() {
     meleeLeashTests();
@@ -437,6 +459,7 @@ int main() {
     leaveSignalTests();
     timelineTests();
     motionTests();
+    persistentTaskTests();
     jumpTests();
     boardTests();
     seatTests();

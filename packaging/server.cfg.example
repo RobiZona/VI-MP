@@ -76,10 +76,10 @@
 #set vimp_server_log_dir "server-logs"
 #set vimp_server_log_total_mb 500
 
-# The game's own people (NPCs), traffic and parked cars are always shared: where two players meet, the game of the
-# lower id makes them and the other shows its copies. vimp_npc_sync, vimp_traffic_sync and vimp_parked_sync are
-# ignored, and so are vimp_npc_handover, vimp_npc_in_vehicles and vimp_traffic_handover (handing them over to another
-# player is not available for now).
+# The game's own people (NPCs), traffic and parked cars are not shared for now: each game deletes its own, so every
+# player sees players and their cars only. vimp_npc_sync, vimp_traffic_sync and vimp_parked_sync are ignored, and so
+# are vimp_npc_handover, vimp_npc_in_vehicles and vimp_traffic_handover (handing them over to another player is not
+# available for now).
 # Hits on a shared person's copy go to its owner, whose game hurts it (on by default; off: copies are invincible).
 #set vimp_npc_damage "on"
 # Minutes a vehicle no one drives stays in everyone's game, kept by the server (left parked, or its owner left).
@@ -218,6 +218,9 @@ set vimp_spawn "-2283.9,-5936.5,2.9,0"
 
 # Resources to start, in this order. Each is a folder in the resources folder with an fxmanifest.lua.
 # "[category]" folders may group them. `stop <name>` here removes one from the list.
+# The loading screen first, so it covers the game while the others start (its config.lua: title, tips, links, a
+# picture of your own). A server with a loading screen of its own starts that one instead (docs/NUI.md).
+ensure vimp-loadscreen
 ensure sessionmanager
 ensure spawnmanager
 # Where players start, which body they get and respawn after dying: its config.lua (off until you fill it in).
@@ -284,5 +287,5 @@ ensure admin
 #add_ace group.admin vimp.nui_devtools allow
 
 # ---------------------------------------------------------------- Server console (not cfg lines)
-# start/stop/restart/ensure <resource>, refresh, say <text>, kick <id> [reason],
-# ban <id|identifier> [minutes] [reason], unban <identifier|#n>, banlist (bans.json beside this file).
+# start/stop/restart/ensure <resource>, refresh, say <text>, kick <id|uid:n> [reason],
+# ban <id|uid:n|identifier> [minutes] [reason], unban <identifier|#n>, banlist (bans.json beside this file).

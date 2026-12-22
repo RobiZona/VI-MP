@@ -66,7 +66,7 @@ systemctl enable --now vimp-server. Its console: journalctl -u vimp-server -f.
 Update
 ------
 Stop the server and unpack the new release beside this folder. Copy your server folder (server.cfg,
-resources, vimp.db, bans.json...) into the new one, over its example, and start the new one. Updating only
+resources, vimp.db, bans.json, player-ids.txt...) into the new one, over its example, and start the new one. Updating only
 vimp-server and cs/ in place works too. A server and its players should be on the same version: each
 player's launcher updates by itself on its channel.
 

@@ -1,4 +1,4 @@
-# The tests of a pull request: the crates that build on Linux, the client's report of the game's files (plain C++),
+# The tests of a pull request: the crates that build on Linux, the client's tests that need no game (plain C++),
 # and the launcher's own tests on Windows (how it finds each game layer: larp, VODKA, VIctory...).
 # It publishes nothing and reads no secret (the PS5 bridge's ELF is only kept as an artifact of the run). A release still runs every test itself (release.yml).
 # It also runs on a push to develop: only those runs save the caches (Rust's built dependencies, the ViceHook SDK),
@@ -74,6 +74,22 @@ jobs:
           python3 testdata/status-suite/tests/synctest_loopback.py target/release/vimp-server target/release/vimp-bot
           python3 testdata/status-suite/tests/synctest_world_loopback.py target/release/vimp-server target/release/vimp-bot
 
+      # One bot per thing a player does (running, fights, shots from a car...) on a real server, and one more client that
+      # says whether each arrives as it should. The same runs in memory over bad networks in cargo test above.
+      - name: Every synctest lane, watched (private loopback)
+        run: |
+          target/release/vimp-server --bind 127.0.0.1:27790 --max 64 > "$RUNNER_TEMP/lanes-server.txt" 2>&1 &
+          sleep 2
+          target/release/vimp-bot --server 127.0.0.1:27790 --synctest --check > "$RUNNER_TEMP/lanes.txt" 2>&1 || failed=1
+          kill %1
+          grep '^check:' "$RUNNER_TEMP/lanes.txt"
+          test -z "$failed"
+
+      # Every client/*_test.cpp that needs neither Windows nor the game (gait, follow, animations, crouch, weapons,
+      # combat, outfits...), found by the script, and the client's own protocol code (wire.h) against this server.
+      - name: The client's tests, and its protocol against the server
+        run: tools/test-client.sh --server target/release/vimp-server
+
       # The release's Linux server archive (tools/package-server.sh), packed and started for a few seconds with its own
       # start.sh and server.cfg. The C# host is a stand-in here: the release builds the real one.
       - name: The Linux server archive starts
@@ -87,22 +103,6 @@ jobs:
           cat out.txt
           grep -q 'VI:MP server' out.txt && grep -q 'started admin' out.txt
 
-      # client/integrity.h is plain C++ above its Windows part: where each layer's files are placed in the report.
-      - name: The client's report of the game's files
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/integrity_test" client/integrity_test.cpp
-          "$RUNNER_TEMP/integrity_test"
-
-      - name: Server endpoint formatting (offline)
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/server_endpoint_test" client/server_endpoint_test.cpp
-          "$RUNNER_TEMP/server_endpoint_test"
-
-      - name: NUI resizing (offline)
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/nui_surface_generation_test" client/nui_surface_generation_test.cpp
-          "$RUNNER_TEMP/nui_surface_generation_test"
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -115,35 +115,10 @@ jobs:
           python3 -B -m unittest discover -s tools/nui-preview -v
           node --test tools/nui-preview/bridge.test.cjs
 
-      - name: Confirmed scenario selection (offline)
+      - name: Authored map preview (offline)
         run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/activity_choice_test" client/activity_choice_test.cpp
-          "$RUNNER_TEMP/activity_choice_test"
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/handheld_test" client/handheld_test.cpp
-          "$RUNNER_TEMP/handheld_test"
-
-      - name: Resource vehicle request lifecycle (offline)
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/scriptvehiclejobs_test" client/scriptvehiclejobs_test.cpp
-          "$RUNNER_TEMP/scriptvehiclejobs_test"
-
-      - name: Authored map validation and offline preview
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/mapper_test" client/mapper_test.cpp
-          "$RUNNER_TEMP/mapper_test"
           g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/map_preview" tools/map_preview.cpp
           python3 tools/test_map_preview.py "$RUNNER_TEMP/map_preview"
-
-      - name: The player's reliable first pose and lane timing
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/player_baseline_test" client/player_baseline_test.cpp
-          "$RUNNER_TEMP/player_baseline_test"
-
-      # client/sessionseal.h is plain C++: the session key that keeps the file key off the wire (proto/src/session.rs).
-      - name: The client's session key
-        run: |
-          g++ -std=c++17 -Wall -Wextra -Werror -o "$RUNNER_TEMP/sessionseal_test" client/sessionseal_test.cpp
-          "$RUNNER_TEMP/sessionseal_test"
 
   # The release also builds the server for arm64 (release.yml, linux-server): built and tested here too, so a change
   # that only breaks there (x86-only code, as GLM's SSE2 was in 0.3.5-beta.1) shows up before a release.
@@ -341,7 +316,7 @@ jobs:
         run: |
           cmake -S client -B build/client -A x64 "-DVICEHOOK_DIR=$env:VICEHOOK_DIR" -DVIMP_JS=ON -DVIMP_CSHARP=ON
           if ($LASTEXITCODE) { throw 'VI:MP client configure failed' }
-          $tests = @('aim_test', 'burst_test', 'combat_test', 'crashlog_test', 'deformation_test', 'freeroam_handoff_test', 'handheld_runtime_off_test', 'handheld_runtime_on_test', 'interp_test', 'jitter_test', 'localplate_test', 'map_catalog_test', 'mapper_test', 'nui_profile_test', 'nui_surface_generation_test', 'platesync_test', 'profiler_test', 'scriptpeds_test', 'syscursor_test', 'voice_local_test')
+          $tests = @('aim_test', 'burst_test', 'combat_test', 'crashlog_test', 'deformation_test', 'freeroam_handoff_test', 'handheld_runtime_off_test', 'handheld_runtime_on_test', 'interp_test', 'jitter_test', 'loadscreen_test', 'localplate_test', 'map_catalog_test', 'mapper_test', 'nui_profile_test', 'nui_surface_generation_test', 'platesync_test', 'profiler_test', 'scriptpeds_test', 'signtext_test', 'syscursor_test', 'voice_local_test')
           # Both targets build the same C# client project after linking; keep those builds separate.
           cmake --build build/client --config Release --parallel --target vimp
           if ($LASTEXITCODE) { throw 'VI:MP build failed' }

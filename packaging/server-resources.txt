@@ -1,6 +1,7 @@
 # The resources of server-data/resources a release ships in its example server (server/resources), one a line.
 # Read by tools/package-release.ps1 (the Windows zips) and tools/package-server.sh (the Linux server archives).
 hello
+vimp-loadscreen
 sessionmanager
 spawnmanager
 basic-gamemode

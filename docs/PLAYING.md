@@ -41,7 +41,13 @@ VI:MP is not code-signed yet, so Windows SmartScreen may say "Windows protected 
    it cannot (an open game holds an older copy, for example), it says why before the game starts.
 3. Pick a server in the list (public servers, the ones you added, the ones on this PC and on your local network,
    with players and ping), or type `IP:port` in "Direct connect". If it is locked, type its password.
+   **Quick join** picks one for you: a public server that answers, has room, runs your version and has no
+   password, with players and a ping under 160 ms first, then the most players, then the lowest ping.
 4. Press Connect (or Enter, or double click): you land in freeroam.
+
+To bring a friend, select the server and press the link button next to Copy IP: it copies the server's invite
+link, `https://vimp.app/join/<address>`, which opens VI:MP on that server (the same page Discord's Join button
+opens). An address that only works on your PC or your local network has no invite link.
 
 The client stays in the layer's `mods` after that (install once). Next time you can open the game the way you
 always do (VODKA's launcher, AmericasLauncher, larp): VI:MP loads offline, says "Offline · F2 servers" bottom left,
@@ -104,7 +110,9 @@ files beside `vimp.exe` and restarts. Your `config.ini`, the client's `vimp.ini`
 - **Mode:** `vimp config auto_update auto|notify|off` installs on its own, only tells you, or never checks.
   "Check for updates" in the footer asks at any time; `vimp update --check` and `vimp update` do the same from a
   terminal.
-- **Version to play:** to join a server that runs another version, or to leave a beta at once: Settings > Updates >
+- **An older server:** your version can join it: a server lets in its own version or newer, unless its owner changed
+  `vimp_min_client_version` ([HOSTING.md](HOSTING.md#7-versions-and-updates)).
+- **Version to play:** to play the exact version a server runs, or to leave a beta at once: Settings > Updates >
   Version to play (or press the version in the footer), "Play vX.Y.Z" in a server's details, or
   `vimp update --list` and `vimp update --to stable|staging|X.Y.Z`.
 - **A server that wants a newer version:** `vimp play` says so before it opens the game. `vimp play <server>

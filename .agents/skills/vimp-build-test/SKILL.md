@@ -23,6 +23,12 @@ Run the full workspace in release mode (as CI / `AGENTS.md` recommends):
 cargo test --release --workspace
 ```
 
+## Client tests without Windows
+
+`tools/test-client.sh` builds and runs every `client/*_test.cpp` that needs neither Windows nor the game, a few at a
+time (give it names to run only those). `--server target/release/vimp-server` adds `wire_test`, the client's protocol
+against a live server. A pull request runs both.
+
 ## C++ Client (`vimp.asi`) and Unit Tests
 
 The CMake build tree lives at `build\client` (configured against `C:\Projects\vicehook` and Opus).

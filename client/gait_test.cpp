@@ -14,6 +14,10 @@ static void check(bool ok, const char* what) {
 
 int main() {
     using namespace gait;
+    check(!standingJumpLifts(0) && !standingJumpLifts(79) && standingJumpLifts(80), "the take-off keeps its own rise");
+    check(standingJumpHeld(true, false, 0, 900) && standingJumpHeld(true, false, 0, 1399), "a standing jump is held until it lands");
+    check(!standingJumpHeld(true, true, 0, 900) && !standingJumpHeld(false, false, 0, 900), "let go: landed, or it never jumped");
+    check(!standingJumpHeld(true, false, 1.5f, 900) && !standingJumpHeld(true, false, 0, 1400), "let go: its player walks, or too long");
     check(standingJumpGain(0) == 10 && standingJumpGain(3) * 3 == 1.5f, "bounded horizontal jump correction");
     check(standingJumpVz(0.25f, -0.4f) > 0, "late takeoff can still rise as sender starts descending");
     check(standingJumpVz(0.0f, 0.0f) == 0, "no lift at a matched apex");
@@ -62,14 +66,18 @@ int main() {
     check(leaves(0.0f, 0.2f, 0.7f) && !leaves(0.0f, 0.4f, 0.2f) && !leaves(1.4f, 0.4f, 0.9f), "a standing copy leaves with the newest pose");
     check(easesInPlace(0.0f, 0.0f) && !easesInPlace(0.0f, 0.4f) && !easesInPlace(0.2f, 0.0f), "eased to its spot only while its player stands");
     check(lettingGo(STILL, 3.8f, 0) && lettingGo(RUN, 4.0f, 6) && !lettingGo(RUN, 5.0f, 0), "a player lets go of the stick: its gait, or it slows down");
-    check(!brakeNow(5.0f, 3.0f) && brakeNow(5.0f, 2.4f), "a copy brakes once its own way to stop is all that is left");
-    check(!goesOn(4.0f, 3.6f) && goesOn(4.0f, 3.0f), "one uneven pose does not end a brake");
-    check(!brakeNow(1.4f, 0.1f), "a walk stops as before");
+    check(!brakeNow(5.0f, 3.0f, true) && brakeNow(5.0f, 2.4f, true) && brakeNow(5.0f, 2.4f, false), "a copy brakes once its own way to stop is all that is left");
+    check(!goesOn(4.0f, 3.6f, RUN, 5.0f) && goesOn(4.0f, 3.0f, RUN, 0.0f), "one uneven pose does not end a brake");
+    check(goesOn(1.75f, 1.75f, WALK, 0.2f) && !goesOn(2.5f, 2.5f, WALK, 5.0f), "a run that became a walk ends the brake, once its pace is steady");
+    check(!goesOn(1.75f, 1.75f, STILL, 0.2f), "a player letting go does not");
+    check(brakeNow(1.7f, 0.9f, true) && !brakeNow(0.8f, 0.1f, true), "a walk brakes as soon as its player lets go, a crawl does not");
+    check(!brakeNow(2.2f, 0.1f, false), "a run slowing down to a walk is not stopped");
     check(!orderDead(0.0f, 700, true) && orderDead(0.0f, 1400, true), "a copy setting off has time to turn and go");
     check(orderDead(0.0f, 700, false) && !orderDead(1.0f, 5000, false), "an order that no longer moves a copy is given again");
     check(goToRepeats(200, 0.05f) && !goToRepeats(200, 1.0f) && !goToRepeats(1400, 0.05f), "a go-to its spot is not asked again at once");
-    check(walkStart(0.35f, 0.0f, 0.5f) == kWalkStart && walkStart(0.7f, 1.3f, 1.4f) == 0.7f, "a walk sets off at a walk's pace, then goes at its own");
-    check(walkStart(0.3f, 0.0f, 0.1f) == 0.3f, "a copy whose player stands is not sent off");
+    check(walkStart(0.35f, 0.0f, 0.5f, 0.8f) == kWalkStart && walkStart(0.7f, 1.3f, 1.4f, 1.4f) == 0.7f, "a walk sets off at a walk's pace, then goes at its own");
+    check(walkStart(0.3f, 0.0f, 0.1f, 0.1f) == 0.3f, "a copy whose player stands is not sent off");
+    check(walkStart(0.35f, 0.0f, 0.5f, 1.2f) == kBriskStart && kBriskStart >= kRunOrder && walkStartBlend(0.8f) == kWalkStart, "a brisk walk sets off with the game's quick start, a slow one does not");
     check(orderTooSlow(0.6f, 1.9f) && !orderTooSlow(1.9f, 3.0f) && !orderTooSlow(-1.0f, 3.0f), "only a walk's order is given again for more pace");
     check(orderPace(0.8f, WALK, false) == 0.8f, "walking keeps its pace");
     check(orderSpeed(0.8f, RUN) == 4.0f && orderSpeed(0.8f, SPRINT) == 6.5f, "look past acceleration");

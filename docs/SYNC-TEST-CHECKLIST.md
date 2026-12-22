@@ -14,11 +14,25 @@ For an isolated test, use `vimp-bot --synctest --lanes shoot --server 127.0.0.1:
 observer and run `/synctest`. Exactly one `sync-shoot` bot joins and runs the same timed sequence on every start.
 `--lanes reload,teleport,turn` selects several lanes; the layout is independent of argument order. Use
 `--list-lanes` for names, and leave `--lanes` off for the original fifteen lanes. To run the melee lane,
-include its partner (`--lanes melee,shoot`). `--count` and `--names` do not apply in sync test mode.
+include its partner (`--lanes melee,shoot`); the same goes for `duel,victim`, `brawl,rival`, `grab,held` and
+`gunner,driveby`. `--count` and `--names` do not apply in sync test mode.
+
+### Without a game: PASS or FAIL for each lane
+
+    vimp-server --bind 127.0.0.1:7788 --max 64
+    vimp-bot --server 127.0.0.1:7788 --synctest --check
+
+One more client joins, watches every lane (or those of `--lanes`) for a minute as another player's game would, and
+says for each whether what arrived is what its bot set out to do: speeds, stances, shots in order and aimed, health
+after each hit, seats, lights and so on (`bot/src/judge.rs`). It exits with 1 if any fails. All 49 lanes and the
+watcher need 50 places on the server. Run it without the `synctest`
+resource, which sends `swim` to the sea, out of the watcher's sight. `cargo test -p vimp-bot --test lanes_observed` does the same in memory in seconds,
+also with 30 % loss, outages and a player who joins late; `VIMP_SEEDS=100-160` tries more networks. Both check what the
+protocol delivers. What the game draws from it still has to be looked at, with the table below.
 
 For F2, run `--lanes run` and `--lanes sprint` separately. Watch both ends for at least a minute.
 Check that the legs keep moving at 4 and 6.5 m/s, that the copy brakes near the marker and that it turns
-before starting back. An on-foot bot moved more than 8 m by a new lineup sends `EVENT_TELEPORT` once.
+before starting back. An on-foot bot moved more than 8 m by a new lineup sends `EVENT_TELEPORT` once (a scripted lane, `crouchshoot` to `jumpout`, from 1 m).
 Keep that intentional reset separate from mid-leg movement. Check the per-second `placed` counts and
 the cumulative `snaps` in the client log as well as the large placements in `tools/synctest_report.py`.
 The `trimmed` count includes small corrections during a stride and while braking. Inspect the animation
@@ -52,9 +66,26 @@ the car columns, not in the on-foot ones (the driver sits a metre from its pose 
 | D11 (door only) | `detach` | On a compatible model, door slot 0 detaches and is restored by repair. Dents and bumpers are not covered. |
 | D12 | `tyrewindow` | On a compatible model, tyre slot 0 bursts, window slot 0 smashes (its glass falls: the copy is older than 5 s; `windows ... did not smash: removed` in `vimp.log` means this model has no such glass), and both return on repair. |
 | C12 | `car` with `--hit-cars` | Sit at the wheel of a car of your own within 60 m of the `car` lane's bot: every 6 s it breaks one of your windows (and every other time a tyre) as a player who shot it would. In `vimp.log`, `veh hits: ours (vehicle N): windows 0x.. tyres 0x.. broken by another player` and then `veh state: ours ... sent` with them; others see them broken. Shoot a window of the bot's car: `veh hits: vehicle N: we broke windows ...` and the bot prints `hit: a player broke ...`. |
+| X2 | none: `vimp-bot --scenario ram --server <ip:port>` | No game needed: pairs of bots, one drives into the other's parked car at 10, 20 and 35 m/s, with 40 and 200 ms of ping. The `before` rounds must say the car was the driver's before the touch, and it ends with `ram: ok`; the `touch` rounds ask at the touch, to compare. The server logs `... is about to hit it (N m away, closing at N m/s)`. In a game: drive into another player's parked car; `vimp.log` says `push: our car is about to hit vehicle N ...` and the car is thrown in both games. |
 | D17 | `dirt` | Dirt goes from 0 to 7 to 15 to 0 (of 15), without a model or paint change. |
 | V4 | `carride` | Back at the near end, the copy starts getting out about 1.3 s before its bot is out (`MB_LEAVING`), not once it is out, and does not sit back down. |
 | V10 | `park` | Its car, parked tilted as on a slight slope (pitch 0.064, roll -0.011 rad) with no one in it for 20 s, stands still on flat ground: no rocking, no creeping off and pulled back. In `vimp.log`, its `car N: off its pose` lines stay under 0.3 m and `rotation written` near 0 %. |
+| F2, C1, C2 | `strafeshoot` | Steps from side to side at 1.4 m/s facing down its lane, a shot every half second, without turning to where it steps. |
+| F5, C2 | `crouchshoot` | Shoots while crouched and while creeping forward; no shot is drawn standing up, and it stands up at the end. |
+| F9 | `fall` | Put 6 m up, it falls and lands: the falling animation, no walking in the air. |
+| F10 | `ragdoll` | Goes limp while it runs, slides, lies there, gets up and walks back. |
+| F8 | `climb` | Climbs onto the roof of its own car, parked across the lane, walks to the edge and drops off. The bot stands 1.7 m up, the default car's roof: that of another `--car-model` may be higher or lower. |
+| F13 | `cover` | Runs to its own car, parked across the lane, takes cover behind it, shoots over it, leaves it. `cover:` lines in `vimp.log` say whether the copy's took. |
+| F11 | `swim` | Swims 12 m to and fro. It is in the water at `Config.water`, away from the other lanes: `/synctest water` takes you there. Without the resource, `--center` a place in the water. |
+| F12 | `chute` | 60 m up: 2 s of free fall, the parachute opens, 5 m/s down, on foot at the ground. |
+| C4, C5, C6 | `duel`, `victim` | Do not judge the victim's clothes after it stands up: the bots say no OUTFIT. Two shots in the body, one in the head. The victim's health goes 164, 134, 104, 0; it lies dead 4 s and stands up again. There is no mark for a headshot in the protocol: it is a hit that takes all the health. |
+| C7 | `brawl`, `rival` | Face to face at 1.1 m, blows both ways, then a knife. Only two moves a copy is known to play are sent. |
+| C7 | `grab`, `held` | One drags the other 3 m and throws them down. The protocol has no grab: they are two players who move together, so the copies are not expected to hold each other. |
+| C9 | `throw` | A grenade every 5 s, and its blast (fire, sound) 12 m down the lane 1.5 s after the throw. The fire and smoke of a whole grenade, and nobody near it is hurt, knocked over or thrown. It lasts under a second: `explosions: #N's at ... shown` in `vimp.log` says when. The grenade itself is not drawn: the bot does not know its model. |
+| C1 | `swap` | Pistol, rifle, knife, empty hands, 1.5 s each, each in hand in time. |
+| V5 | `drift` | Laps of 8 m radius, to the left of the first lane and beyond `driveby`, with the nose 0.5 rad further in than the path, wheels turned against it, 4 s of handbrake. |
+| C11, V7, V8 | `driveby`, `gunner` | Laps of 12 m radius, just to the left of the first lane. The driver gets in on the left and the gunner on the right, without walking round the car. Both shoot out of it while it moves, each from its own seat, and stay in it. |
+| V4, V9 | `jumpout` | Jumps out at speed and rolls; its car rolls on and stops; it walks there and gets in again. |
 
 For parts tests, use a known four-door fixture with the expected hood, trunk, tyre and glass slots
 (`--car-model` takes its existing VI:MP model key). A missing model part is inconclusive, not a failure.

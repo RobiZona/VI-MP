@@ -350,6 +350,31 @@ int main() {
         check(d.next(100 + outfit::Dress::kKeep) == outfit::DONE && d.pass == 1 && d.last == 11 && !d.ok(),
               "kept: done after 1 pass, 11 missing, not counted as whole");
     }
+    // What an outfit left off and goes on one piece at a time: a beard with no slot, a head the game refused.
+    {
+        const outfit::Item shirt{10, 1, 100}, beard{20, 1, 0}, head{30, 1, 300}, hatA{40, 1, 400}, hatB{41, 1, 400};
+        const outfit::Item otherHead{31, 1, 300};
+        outfit::List left = outfit::leftOff({shirt, beard, head}, {shirt});
+        check(left.size() == 2 && left[0] == beard && left[1] == head, "the slotless beard and the refused head are left off");
+        check(outfit::leftOff({shirt, beard}, {shirt, beard}).empty(), "nothing left off");
+        left = outfit::leftOff({hatA, hatB}, {hatA});
+        check(left.empty(), "the game chose one of two items for a slot: the other stays off");
+        left = outfit::leftOff({head}, {otherHead});
+        check(left.size() == 1 && left[0] == head, "a head that is not on the list does not keep the listed one off");
+        check(outfit::leftOff({beard, beard, {0, 0, 0}}, {}).size() == 1, "once each, and never item 0");
+        check(outfit::leftOff(list(60), {}).size() == outfit::kMaxLoose, "bounded");
+    }
+    // An asset asked for in the middle of a frame starts after the frame's own time.
+    check(outfit::since(108, 100) == 0 && outfit::since(100, 163) == 63, "time since a start ahead of the frame is none");
+    check(!outfit::refsExpired(108, 100) && !outfit::refsExpired(100, 15100) && outfit::refsExpired(100, 15101), "asset timeout");
+    {
+        uint8_t key[16];
+        outfit::plainPieceKey(key, 0x378AD10Cu, 0, 1);
+        const uint8_t want[16] = {0x0C, 0xD1, 0x8A, 0x37, 0x90, 0x1C, 0xE2, 0x44, 0x11, 0x04, 0x0F, 0xFF};
+        check(std::memcmp(key, want, 16) == 0, "hand-made key: default pack, first body, every LOD");
+        outfit::plainPieceKey(key, 1, 7, 0);
+        check(key[0] == 1 && key[4] == 7 && key[8] == 1, "hand-made key: its own pack, second body");
+    }
     printf("%s\n", fails ? "outfit_test: FAILED" : "outfit_test: all passed");
     return fails ? 1 : 0;
 }

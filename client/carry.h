@@ -130,38 +130,55 @@ void stepOurs(Ped me, uint64_t now) {
     g.sent = g.seen;
 }
 
-// A CARRY node from a player.
+// Clear only the attachment we actually established. A surviving person may already
+// be attached to a different carrier by the time the old copy leaves scope.
+void releaseCopy(Held& h) {
+    if (h.attached && ENTITY::DOES_ENTITY_EXIST(h.person) && ENTITY::DOES_ENTITY_EXIST(h.to) &&
+        vh::invoke<BOOL>(kAttachedTo, h.person, h.to))
+        vh::invoke<void>(kDetach, h.person, TRUE, TRUE);
+    h.attached = false;
+    h.person = {};
+    h.to = {};
+    h.triedAt = 0;
+}
+
+void forgetCarrier(uint16_t carrier) {
+    auto it = g_held.find(carrier);
+    if (it == g_held.end()) return;
+    releaseCopy(it->second);
+    g_held.erase(it);
+}
+
+// A CARRY node from a player. A drop or GONE cancels an unfulfilled pickup.
 void onNode(uint16_t carrier, const std::vector<uint8_t>& d) {
     Node n;
     if (!read(d, n)) return;
+    const auto copy = g_remotes.find(carrier);
+    if (!n.net || copy == g_remotes.end() || copy->second.kind != ENTITY_PLAYER || copy->second.left) {
+        forgetCarrier(carrier);
+        return;
+    }
     Held& h = g_held[carrier];
     bool other = n.net != h.n.net;
-    if (other && h.attached) {
-        if (ENTITY::DOES_ENTITY_EXIST(h.person)) vh::invoke<void>(kDetach, h.person, TRUE, TRUE);
-        logf("carry: player %u lets person %u go here", carrier, h.n.net);
-        h.attached = false;
-    }
+    if (other) releaseCopy(h);
     h.n = n;
     h.missed = false;
-    if (n.net && other) logf("carry: player %u carries person %u", carrier, n.net);
+    if (other) logf("carry: player %u carries person %u", carrier, n.net);
 }
 
 void stepTheirs(uint64_t now) {
     for (auto it = g_held.begin(); it != g_held.end();) {
         Held& h = it->second;
         auto c = g_remotes.find(it->first);
-        bool carrierHere = c != g_remotes.end() && c->second.kind == ENTITY_PLAYER && c->second.spawned &&
-                           ENTITY::DOES_ENTITY_EXIST(c->second.ped);
-        if (!carrierHere || !h.n.net) {
-            if (h.attached && ENTITY::DOES_ENTITY_EXIST(h.person)) {
-                vh::invoke<void>(kDetach, h.person, TRUE, TRUE);
-                logf("carry: person %u let go here (%s)", h.n.net, carrierHere ? "its carrier put it down" : "its carrier is gone");
-            }
-            if (!carrierHere) {
-                it = g_held.erase(it);
-                continue;
-            }
-            h.attached = false;
+        if (c == g_remotes.end() || c->second.kind != ENTITY_PLAYER || c->second.left) {
+            releaseCopy(h);
+            it = g_held.erase(it);
+            continue;
+        }
+        // The reliable baseline sends CARRY before the local carrier body is ready.
+        // Keep its latest intention for this scope; the sender reports changes, not a heartbeat.
+        if (c->second.stale || !c->second.spawned || !ENTITY::DOES_ENTITY_EXIST(c->second.ped)) {
+            releaseCopy(h);
             ++it;
             continue;
         }
@@ -180,7 +197,7 @@ void stepTheirs(uint64_t now) {
             ++it;
             continue;
         }
-        if (now - h.triedAt < 1000) {
+        if (h.triedAt && now - h.triedAt < 1000) {
             ++it;
             continue;
         }

@@ -166,6 +166,23 @@ constexpr uint32_t piecePack(uint32_t variant) {
 constexpr bool pieceExpired(uint64_t started, uint64_t now) {
     return now >= started && now - started >= 8000;
 }
+// The same for an outfit asset. A script asks in the middle of a frame, so `now`, read when the frame began, can be
+// before `started`: that is no time at all, not 584 million years.
+constexpr uint64_t since(uint64_t started, uint64_t now) { return now > started ? now - started : 0; }
+constexpr bool refsExpired(uint64_t started, uint64_t now) { return since(started, now) > 15000; }
+
+// A one-piece key the way the game's builder makes one (item, pack, body, every LOD), for an item the builder does not
+// know: it knows the catalog only, not the heads, eyes and beards of people's models (Kerosene, wardrobe.cpp extraKey).
+inline void plainPieceKey(uint8_t key[16], uint32_t item, uint32_t pack, uint32_t gender) {
+    const uint32_t p = pack ? pack : 0x44E21C90u;
+    std::memset(key, 0, 16);
+    std::memcpy(key, &item, 4);
+    std::memcpy(key + 4, &p, 4);
+    key[8] = static_cast<uint8_t>((gender & 1) << 4 | 1);
+    key[9] = 0x04;
+    key[10] = 0x0F;
+    key[11] = 0xFF;
+}
 
 struct Item {
     uint32_t hash = 0, variant = 0, cat = 0;  // cat: MetaPed category (format 2); 0 on the wire in format 1
@@ -341,6 +358,27 @@ inline int missing(const List& want, const List& worn) {
         if (!found) ++n;
     }
     return n;
+}
+
+// What an applied outfit left off and goes on one piece at a time after it. The outfit commands take only items that
+// have a slot, and the barber's beards and the makeup have none; and the game refuses some heads and eyes of people's
+// models in a list, though the ped they come from wears them. `cat` is each item's slot here, looked up by the caller.
+// An item whose slot another item of the list has taken stays off: the game chose between the two.
+constexpr size_t kMaxLoose = 24;
+inline List leftOff(const List& want, const List& worn) {
+    List out;
+    for (const Item& w : want) {
+        bool skip = !w.hash;
+        for (const Item& x : worn) {
+            if (x.samePiece(w)) skip = true;
+            if (skip) break;
+            if (!w.cat || x.cat != w.cat) continue;
+            for (const Item& other : want) skip = skip || other.samePiece(x);
+        }
+        for (const Item& o : out) skip = skip || o.samePiece(w);
+        if (!skip && out.size() < kMaxLoose) out.push_back(w);
+    }
+    return out;
 }
 
 // 1:1 check when categories were sent (Kerosene-style); falls back to missing().

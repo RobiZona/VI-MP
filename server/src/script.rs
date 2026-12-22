@@ -313,6 +313,8 @@ struct Host {
     discord_wait: HashMap<u16, DiscordWait>,
     /// The Discord id each connection proved, by its temporary id, until it joins.
     discord_of: HashMap<u16, String>,
+    /// The number each joined player keeps on this server (uids.rs), for the `uid:` identifier.
+    uids: HashMap<u16, u32>,
 }
 
 struct DiscordWait {
@@ -1054,6 +1056,8 @@ impl Runtime {
             "player_license",
             lua.create_function(move |_, id: u16| Ok(h.lock().unwrap().who(id).and_then(|p| p.license.clone())))?,
         )?;
+        let h = host.clone();
+        t.set("player_uid", lua.create_function(move |_, id: u16| Ok(h.lock().unwrap().uids.get(&id).copied()))?)?;
         let h = host.clone();
         t.set(
             "player_discord",
@@ -2015,6 +2019,15 @@ impl Runtime {
         h.discord_of.remove(&id);
     }
 
+    /// The number player `id` keeps on this server (uids.rs), before player_joined_from: playerJoining sees it.
+    pub fn set_player_uid(&mut self, id: u16, uid: Option<u32>) {
+        let mut h = self.host.lock().unwrap();
+        match uid {
+            Some(n) => h.uids.insert(id, n),
+            None => h.uids.remove(&id),
+        };
+    }
+
     pub fn player_joined(&mut self, id: u16, name: &str, endpoint: &str, license: Option<&str>) {
         self.player_joined_from(None, id, name, endpoint, license)
     }
@@ -2033,7 +2046,11 @@ impl Runtime {
 
     pub fn player_dropped(&mut self, id: u16, reason: &str) {
         Self::dispatch(&self.host, &self.vms, "playerDropped", &luaval_args(reason), Some(id), false, None);
-        self.host.lock().unwrap().players.remove(&id);
+        {
+            let mut h = self.host.lock().unwrap();
+            h.players.remove(&id);
+            h.uids.remove(&id);
+        }
         self.clear_bag(&format!("player:{id}"));
     }
 

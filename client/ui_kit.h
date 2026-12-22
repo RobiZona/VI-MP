@@ -449,7 +449,21 @@ struct TagView {
     float sx = 0, sy = 0;
     float k = 1, fade = 1;       // size (near 1, far 0.75) and opacity
     bool talking = false;        // their voice is coming in: an aqua edge and moving bars
+    bool typing = false;         // they have the chat open to write: three dots over the plate's right end
 };
+
+// Three dots that rise in turn, in a small dark bubble whose bottom right corner is at (right, bottom); `h` tall.
+inline void typingDots(float right, float bottom, float h, float a) {
+    float d = std::max(2.0f, std::round(h * 0.22f)), gap = std::max(2.0f, std::round(d * 0.8f)), pad = std::round(h * 0.34f);
+    float w = 3 * d + 2 * gap + 2 * pad, x = std::round(right - w), y = std::round(bottom - h);
+    rect(x, y, w, h, kNight0, kPlateA * a);
+    rect(x, y + h - std::max(1.0f, std::round(h * 0.08f)), w, std::max(1.0f, std::round(h * 0.08f)), kSand, a);
+    for (int i = 0; i < 3; ++i) {
+        float ph = static_cast<float>((g_now + i * 180) % 900) / 900.0f;
+        float lift = ph < 0.35f ? std::round(std::sin(ph / 0.35f * 3.1415927f) * d * 0.7f) : 0;
+        rect(x + pad + i * (d + gap), std::round(y + (h - d) / 2 - lift), d, d, kSand, a * (lift > 0 ? 1.0f : 0.6f));
+    }
+}
 
 // Three bars that move while someone talks, `h` tall with their middle at cy, from x. Returns the width.
 inline float voiceBars(float x, float cy, float h, uint32_t rgb, float a, uint32_t seed) {
@@ -487,6 +501,7 @@ inline void tag(const TagView& v) {
         voiceBars(x - lean(ph) * 0.5f - u(8) * k - bw, y + ph / 2, bh, kAqua, a, static_cast<uint32_t>(v.name.size()));
     }
     text(v.name, x + edge + padX, y + (ph - nameSize * 1.2f) / 2, nameSize, BOLD, v.down ? kDanger : kSand, a, 0, true);
+    if (v.typing) typingDots(x + pw - lean(ph) * 0.5f, y - std::max(2.0f, std::round(3 * U * k)), std::round(ph * 0.62f), a);
     float yy = y + ph;
     if (barH > 0) {
         yy += gap;

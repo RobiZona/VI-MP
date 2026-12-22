@@ -7,9 +7,14 @@
 // both ways (`loss`). A says its model, walks and jumps 10 times; B must learn A's name and model,
 // get A's poses on the shared clock and all 10 jumps, once each and in order. Then A leaves and B
 // must be told. Exit code 0 when everything held.
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#pragma comment(lib, "ws2_32.lib")
+#else
+#include "posix_net.h"
+#endif
 
 #include <cstdio>
 #include <random>
@@ -20,8 +25,6 @@
 #include "latent.h"
 #include "vehstate.h"
 #include "outfit.h"
-
-#pragma comment(lib, "ws2_32.lib")
 
 using namespace wire;
 
@@ -48,7 +51,7 @@ struct Remote {
 };
 
 struct Client {
-    const char* label;
+    const char* label = "";
     SOCKET s = INVALID_SOCKET;
     sockaddr_in server{};
     int id = -1;
@@ -427,13 +430,17 @@ struct Client {
 
 bool open(Client& c, const char* host, const char* port) {
     c.s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#ifdef _WIN32
     u_long nb = 1;
     ioctlsocket(c.s, FIONBIO, &nb);
     BOOL off = FALSE;
     DWORD ret = 0;
     WSAIoctl(c.s, _WSAIOW(IOC_VENDOR, 12), &off, sizeof off, nullptr, 0, &ret, nullptr, nullptr);
+#else
+    if (c.s == INVALID_SOCKET || fcntl(c.s, F_SETFL, O_NONBLOCK) != 0) return false;
+#endif
     c.server.sin_family = AF_INET;
-    c.server.sin_port = htons(static_cast<u_short>(atoi(port)));
+    c.server.sin_port = htons(static_cast<uint16_t>(atoi(port)));
     return inet_pton(AF_INET, host, &c.server.sin_addr) == 1;
 }
 
@@ -728,9 +735,12 @@ int main(int argc, char** argv) {
         else g_loss = atof(arg.c_str());
     }
     std::string host = addr.substr(0, addr.find(':')), port = addr.substr(addr.find(':') + 1);
+#ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
-    Client a{"A"}, b{"B"}, joiner{"C"};  // C joins at 10 s
+#endif
+    Client a, b, joiner;  // C joins at 10 s
+    a.label = "A", b.label = "B", joiner.label = "C";
     if (!open(a, host.c_str(), port.c_str()) || !open(b, host.c_str(), port.c_str()) || !open(joiner, host.c_str(), port.c_str())) return 2;
     printf("wire_test against %s, %.0f %% loss each way\n", addr.c_str(), g_loss * 100);
     latentChecks();

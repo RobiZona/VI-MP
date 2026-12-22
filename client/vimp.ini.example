@@ -287,8 +287,8 @@ leave_flags=1
 ; Jumps: rising faster than jump_vz m/s on foot counts as a jump too (IS_PED_JUMPING misses some; 0: only it).
 ; jump_mode=23 (default): a remote jumps with TASK_JUMP and is left alone jump_hold_ms; with no jump animation after
 ; 400 ms it follows its player's height instead. TASK_JUMP on a ped standing still never plays the jump, so a standing
-; copy is put in the walk motion state a frame before; the ~0.5 m that jump carries it forward is slid back once it
-; lands (jumptest 16-12: 10 of 10 with the animation). 18: the same without that (standing: no animation, it only
+; copy is put in the walk motion state a frame before, 120 ms after its player's jump so that both rise together, and
+; is held over its spot from the first frame of the jump until it lands. 18: the same without that (standing: no animation, it only
 ; rises); 16: after 150 ms; 5: only the height, the old default; 15: only TASK_JUMP. 24 (0.3.3-beta.13's default): a
 ; standing copy is first given the game's own jump task (native 0xD55E176AFBCE32A7); in the 12-16 test it never
 ; jumped from it (every standing jump fell back to 23 after 120 ms). 25 (to try): as 23, told to stand right after
@@ -469,11 +469,9 @@ melee_react=1
 ; weapon). When you die, the weapon you last held (not fists or a melee weapon) is dropped where you fell; the game
 ; gives no way to take it out of your own inventory, so you keep it too.
 ; explosion_sync=1: explosions in your game (grenades, rockets, cars blowing up) are shown in the others' games, and
-; theirs in yours (fire, sound and shake). explosion_damage (0 to 1, 0 by default) is how much another game's
-; explosion harms here: hits between players already go by the game that had it. 0: neither told nor
-; shown.
+; theirs in yours (fire, sound and shake). Another game's explosion harms nobody here: hits between players already go
+; by the game that had it. 0: neither told nor shown.
 explosion_sync=1
-explosion_damage=0
 ; world_sync=1: the time and weather the server says (a server with vimp_world on), the same for everyone; a change of
 ; weather comes in over the server's vimp_weather_blend seconds. A resource that sets them itself (vimp-timeweather, a
 ; trainer) wins while it does. 0: your game keeps its own.

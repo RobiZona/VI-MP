@@ -523,9 +523,10 @@ bool openDevTools() {
     return true;
 }
 
-void reset() {
+void reset(const std::string& keep) {
     std::set<std::string> pages = g_pages;
-    for (auto& r : pages) drop(r);
+    for (auto& r : pages)
+        if (r != keep) drop(r);
     g_keepInputByRes.clear();
     g_errors.clear();
 }

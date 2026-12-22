@@ -398,6 +398,19 @@ pub fn read_obj_state(b: &[u8]) -> Option<(u32, [f32; 3], u8, u8, u16)> {
 pub const VEHICLES_PARK: u8 = 1;
 /// Bit 1 (after 0.3.5-beta.7): it takes KIND_PUSH.
 pub const VEHICLES_PUSH: u8 = 2;
+/// Bit 2 (after 0.3.6): it takes KIND_PUSH from farther off when the car the player drives closes in on the vehicle
+/// (`push_reach`), so a parked car about to be hit is the driver's before the crash.
+pub const VEHICLES_RAM: u8 = 4;
+
+/// How far, in metres, a KIND_PUSH is taken from: PUSH_REACH_M, and RAM_REACH_S seconds of the way the pusher's car
+/// makes towards the vehicle (`closing`, m/s), at most RAM_REACH_MAX_M.
+pub const PUSH_REACH_M: f32 = 12.0;
+pub const RAM_REACH_S: f32 = 0.6;
+pub const RAM_REACH_MAX_M: f32 = 45.0;
+pub fn push_reach(closing: f32) -> f32 {
+    let closing = if closing.is_finite() { closing.max(0.0) } else { 0.0 };
+    (PUSH_REACH_M + RAM_REACH_S * closing).min(RAM_REACH_MAX_M)
+}
 
 /// Client to server (body: nothing): "what do your resources use?" (the F8 console's `resmon`). The server answers with
 /// one KIND_RESMON. Only a player the access lists allow `command.resmon` gets the numbers; the others get

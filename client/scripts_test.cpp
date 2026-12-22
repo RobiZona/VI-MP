@@ -86,6 +86,10 @@ VH_API uint64_t* nativeCall() {
         float fraction;
         memcpy(&fraction, &g_pushed[2], sizeof fraction);
         g_fuelLevel = 60.0f * fraction;
+    } else if (g_nativeId == 0xD77EC09603574DC0ull && g_pushedN) {  // GET_WATER_HEIGHT: writes, whatever it was given
+        const float height = 1.5f;
+        memcpy(reinterpret_cast<void*>(g_pushed[g_pushedN - 1]), &height, sizeof height);
+        g_cells[0] = 1;
     } else if (g_nativeId == 0x865806EF0D154CE6ull) {  // TASK_HANDS_UP
         ++g_tasks;
         memcpy(g_taskPed, g_pushed, sizeof g_taskPed);
@@ -446,6 +450,14 @@ int sessionTest() {
     startTestResource("session_test", R"lua(
         assert(GetCurrentServerEndpoint() == nil)
         assert(GetGameBuildNumber() == 1794606036)
+        -- With a pointer, without one (the game would write to address 0), and with a number in its place.
+        local at = vector3(1.0, 2.0, 3.0)
+        for _, given in ipairs({{at, Citizen.PointerValueFloat()}, {at}, {1.0, 2.0, 3.0}, {at, 0}, {at, 5.0}}) do
+            local found, height = GetWaterHeight(table.unpack(given))
+            assert(found == true and height == 1.5)
+        end
+        local found, height = Citizen.InvokeNative(0xD77EC09603574DC0, at)
+        assert(found == true and height == 1.5)
         RegisterCommand('checkpeer', function(_, args)
             assert(GetCurrentServerEndpoint() == args[1])
             assert(GetGameBuildNumber() == 1794606036)
@@ -1273,6 +1285,13 @@ int plateTest() {
         actual = have;
         return true;
     };
+    static std::string sign;
+    env.vehicleSign = [](Entity v, const std::string& text, std::string& actual) {
+        if (!v.valid()) return false;
+        if (!text.empty()) sign = text;
+        actual = sign;
+        return !sign.empty();
+    };
     scripts::init(env, ".");
     startTestResource("plates", R"lua(
         CreateThread(function()
@@ -1285,6 +1304,10 @@ int plateTest() {
                 assert(CreateVehicle(1, 0, 0, 0, 0, bad) == 0)
             end
             assert(GetVehicleNumberPlateText(car) == 'AB  1234')
+            assert(GetVehicleSignText(car) == nil and not SetVehicleSignText(0, '041'))
+            for _, bad in ipairs({'', {}, true}) do assert(SetVehicleSignText(car, bad) == false) end
+            assert(SetVehicleSignText(car, '041') == true and GetVehicleSignText(car) == '041')
+            assert(SetVehicleSignText(car, 7) == true and GetVehicleSignText(car) == '7')
             local second = CreateVehicle(1, vector3(0, 1, 2), 90, 'test')
             assert(second ~= 0 and GetVehicleNumberPlateText(second) == 'TEST')
             assert(CreateVehicle(1, 1, 2, 3, 0, true, true) ~= 0 and CreateVehicle(1, 1, 2, 3) ~= 0)

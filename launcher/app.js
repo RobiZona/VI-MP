@@ -8,6 +8,8 @@
 //                    window.vimp.notice({ kind: 'ok'|'bad'|'info', text })   a short notice, bottom left
 //   window -> host:  { cmd: 'play', id } | { cmd: 'direct', addr } | { cmd: 'fav', id, on, name }
 //                    { cmd: 'copy', text } | { cmd: 'win', what: 'min'|'max'|'close'|'drag' }
+//                    { cmd: 'copy_invite', addr } copies the server's invite link (vimp.app/join/<addr>, which opens
+//                    VI:MP on it); an address only reachable on this PC or network has none, and the host says so
 //                    { cmd: 'open', link: 'discord'|'fluxer'|'github' } opens one of the footer's links in the
 //                    browser, by name: the host has the addresses and opens nothing else
 //                    { cmd: 'host_save', name, port, lan, max, password, spawn, resources, ensure, convars, tickHz, range, start }
@@ -24,7 +26,7 @@
 //                    fetch the masterlist (on opening the tab, every minute while open, and on Refresh) and ask
 //                    its servers; meanwhile state.servers has none of them and publicList.count is the last count
 //   vimp:// links:   window.vimp.link({ addr }) a link named that server (cli/src/link.rs): a public server with no
-//                    password, room and the same version is joined at once; any other is shown with its Connect button.
+//                    password, room and a version no newer than ours is joined at once; any other is shown with its Connect button.
 //                    The page answers { cmd: 'link_seen' }; the host repeats it until then
 //                    { cmd: 'refresh' } | { cmd: 'ready' } | { cmd: 'settings', language, name, larp, runtime, game, base_save, auto_update, update_channel, <in-game keys> }
 //                    { cmd: 'profile', name, remove } | { cmd: 'browse', what: 'larp'|'game'|'resources' }
@@ -389,6 +391,8 @@
     for (const [id, slot] of macArtSlots) slot.classList.toggle('hover', id === active);
   }
 
+  // Two chain links: the server's invite link.
+  const LINK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.4-2.4a2.6 2.6 0 0 0-3.7-3.7l-.9.9 1.1 1.1.9-.9a1 1 0 0 1 1.5 1.5L9.2 8.3a1 1 0 0 1-1.5 0zM9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9-1.1-1.1-.9.9a1 1 0 0 1-1.5-1.5l2.4-2.4a1 1 0 0 1 1.5 0z" fill="currentColor"/></svg>';
   const TRASH = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 1h4l.5 1H12v1.5H2V2h2.5zM3 4.5h8l-.6 8.5H3.6z" fill="currentColor"/></svg>';
   const LOCK = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2h1.5v8h-9V6H3zm1.6 0h2.8V4a1.4 1.4 0 0 0-2.8 0v2z" fill="currentColor"/></svg>';
   const FUNNEL = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 2h12L8.5 7.5V12l-3 1.5v-6z" fill="currentColor"/></svg>';
@@ -582,7 +586,7 @@
         <div class="stats">
           <div><small>${esc(t('stat.players'))}</small><b>${(alive(s) || (reported(s) && s.slots)) ? `${s.players}<em>/${s.slots}</em>` : '–'}</b></div>
           <div><small>${esc(t('stat.ping'))}</small><b class="${pingClass(s.ping)}">${alive(s) ? `${s.ping}<em> ${esc(t('unit.ms'))}</em>` : '–'}</b></div>
-          <div><small>${esc(t('stat.version'))}</small><b class="${s.otherVersion ? 'warn' : ''}" style="font-size:20px">${s.version ? esc(s.version) : '–'}</b></div>
+          <div><small>${esc(t('stat.version'))}</small><b class="${needsNewer(s) ? 'warn' : ''}" style="font-size:20px">${s.version ? esc(s.version) : '–'}</b></div>
         </div>
         <p>${esc(s.description || (mac ? t('mac.source') : t(alive(s) ? 'detail.nodesc' : 'detail.noanswer')))}</p>
         ${mac ? macPlayProblem(s) : s.otherVersion && s.version ? serverVersion(s) : ''}
@@ -593,6 +597,7 @@
         ${s.locked && can ? `<label class="field pw"><input id="join-pw" type="password" placeholder="${esc(t('detail.password'))}" spellcheck="false"></label>` : ''}
         ${connectButton(s, can)}
         <div class="btn2" id="copy">${esc(t('detail.copy'))}</div>
+        ${s.public || s.manual || s.fav || s.recent ? `<div class="btn2 icon" id="invite" title="${esc(t('detail.invite'))}: ${esc(t('detail.invite.title'))}" aria-label="${esc(t('detail.invite'))}">${LINK}</div>` : ''}
         ${inRecent() && s.recent ? `<div class="btn2 rm" id="rm-one" title="${esc(t('detail.forget'))}: ${esc(t('list.rm.recent'))}">${TRASH}</div>`
           : s.manual ? `<div class="btn2 rm" id="rm-one" title="${esc(t('common.remove'))}: ${esc(t('detail.remove.title'))}">${TRASH}</div>` : ''}
       </div>`;
@@ -1481,7 +1486,13 @@
       ${c ? verConfirm(c) : `<div class="hint">${esc(what)}${resume} ${esc(t('ver.hint'))}</div>`}</div>`;
   }
   function drawVersionRow() { const el = $('#ver-row'); if (el) el.innerHTML = versionRow(); }
-  // In a server's details: it runs another version than yours, and a button to play that one.
+  // A server lets in its own version or newer (vimp_min_client_version), so only one newer than ours is a problem.
+  function needsNewer(s) {
+    const mine = (st.versions || {}).current || st.info.clientVersion || '';
+    return !!s.otherVersion && (!mine || cmpVer(s.version, mine) > 0);
+  }
+  // In a server's details: it runs another version than yours, and a button to play that one. A server older than
+  // yours takes you as you are: the box says so, without the warning's colours.
   function serverVersion(s) {
     const v = st.versions;
     if (!v && !st.verAsked) askVersions();
@@ -1494,7 +1505,9 @@
       : v.dev ? note('vm.dev')
       : known ? `<div class="btn2 sm" id="srv-ver" data-v="${esc(s.version)}">${th('vm.play', { version: s.version })}</div>`
       : note('vm.unknown');
-    return `<div class="vermatch"><div class="vm-row"><div><b>${th('vm.runs', { version: s.version })}</b><span>${th('upd.you', { current: mine }).replace(/\.$/, '')}</span></div>${act}</div>${c ? verConfirm(c) : ''}</div>`;
+    const newer = needsNewer(s);
+    const you = newer ? th('upd.you', { current: mine }).replace(/\.$/, '') : th('vm.older', { current: mine });
+    return `<div class="vermatch${newer ? '' : ' fine'}"><div class="vm-row"><div><b>${th('vm.runs', { version: s.version })}</b><span>${you}</span></div>${act}</div>${c ? verConfirm(c) : ''}</div>`;
   }
   function drawUpdate() {
     const u = st.update || {}, bar = $('#updbar');
@@ -1543,6 +1556,10 @@
     const modeLine = [m[0], st.join.language].filter(Boolean).join(' · ') || joinMode();
     const res = st.join.resources || [];
     const photo = st.join.photo ? `background-image:url('${esc(st.join.photo)}')` : '';
+    // The panel is drawn again on every step of the download, several times a second: where the player scrolled it
+    // stays, or each new line would throw them back to the top.
+    const was = el.querySelector('.body-pane');
+    const top = was ? was.scrollTop : 0;
     el.innerHTML = `<div class="join-backdrop" aria-hidden="true"></div>
       <aside class="detail join-panel">
       <div class="photo" style="${photo}"><div class="over"><div class="mode">${esc(modeLine)}</div><h2 class="${titleFit(name)}" title="${esc(name)}">${esc(name)}</h2></div></div>
@@ -1560,6 +1577,7 @@
       </div>
       <div class="enter"><div class="connect no"><span>${esc(step)}</span><small class="num">${pct}%</small></div></div>
       </aside>`;
+    if (top) { const pane = el.querySelector('.body-pane'); if (pane) pane.scrollTop = top; }
   };
   // `action`: the player has a step to do on this PC (the server did not refuse anything): the panel says so and
   // stays longer, as it is read, until a click closes it.
@@ -1676,7 +1694,7 @@
       setSource(s.public ? 'public' : s.manual ? 'added' : (s.local || s.lan) && s.from !== 'recent' ? 'local' : s.fav ? 'favorites' : 'recent');
       // A public server (the masterlist's: vimp.app's Join) that needs nothing from the player: join at once,
       // as its Connect button would. Its ping can come a moment after the list: wait for it (10 s at most).
-      const auto = s.public && !s.locked && !s.otherVersion && !(st.join && st.join.active);
+      const auto = s.public && !s.locked && !needsNewer(s) && !(st.join && st.join.active);
       if (auto && !alive(s) && Date.now() - l.at < 10000) return;
       st.link = null;
       if (auto && alive(s) && s.players < s.slots) return connect();
@@ -1689,6 +1707,47 @@
     st.link = null;
     $('#direct').value = l.addr; toggleDirect(true);
     window.vimp.notice({ kind: 'info', text: t('toast.link.direct', { addr: l.addr }) });
+  };
+  // Quick join: the best public server for this player, joined as its Connect button would. Only servers that need
+  // nothing from the player: answering, room, no password, the same version. Among those, ones with players come
+  // first (an empty server is a lonely start), then a ping under 160 ms, then the most players, then the lowest ping.
+  // The public list is only fetched while Servers > Public shows, so that tab opens and the pick waits for the
+  // answers (st.quick, 8 s at most, looked at again with each state and each server's ping).
+  const QUICK_WAIT = 8000;
+  const quickPick = () => {
+    const ok = st.servers.filter((s) => s.public && alive(s) && !s.locked && !s.otherVersion && s.players < s.slots);
+    const near = (s) => (s.ping < 160 ? 1 : 0);
+    ok.sort((a, b) => (b.players > 0) - (a.players > 0) || near(b) - near(a) || b.players - a.players || a.ping - b.ping);
+    return ok[0] || null;
+  };
+  const quickBusy = (on) => { const b = $('#btn-quick'); if (b) b.classList.toggle('busy', on); };
+  const findQuick = () => {
+    const q = st.quick;
+    if (!q) return;
+    const s = quickPick();
+    const waited = Date.now() - q.at;
+    // Wait while answers still come in, so the first server to answer is not taken over a better one.
+    if (!s || (waited < 1500 && st.servers.some((x) => x.public && waiting(x)))) {
+      if (waited < QUICK_WAIT) return;
+      st.quick = null; quickBusy(false);
+      return window.vimp.notice({ kind: 'info', text: t('toast.quick.none') });
+    }
+    st.quick = null; quickBusy(false);
+    st.q = ''; $('#search').value = ''; st.filter = 'all'; st.room = false; st.open = false;
+    if (st.view !== 'all') showView('all');
+    st.sel = s.id;
+    setSource('public');
+    window.vimp.notice({ kind: 'info', text: t('toast.quick', { name: s.name }) });
+    connect();
+  };
+  const quickJoin = () => {
+    if (mac || st.quick || waitForGame(null)) return;
+    st.quick = { at: Date.now() };
+    quickBusy(true);
+    if (st.view !== 'all') showView('all');
+    if ((st.src || 'public') !== 'public') setSource('public');
+    findQuick();
+    if (st.quick) { setTimeout(findQuick, 1600); setTimeout(findQuick, QUICK_WAIT + 100); }
   };
   const direct = () => {
     if (mac) return;
@@ -1824,6 +1883,8 @@
     if (mac && tg.closest('[data-mac-update]')) return send({ cmd: 'mac_client_update' });
     if (tg.closest('#connect')) return connect();
     if (tg.closest('#copy')) { const s = st.servers.find((x) => x.id === st.sel); if (s) send({ cmd: 'copy', text: s.addr }); return; }
+    if (tg.closest('#invite')) { const s = st.servers.find((x) => x.id === st.sel); if (s) send({ cmd: 'copy_invite', addr: s.addr }); return; }
+    if (tg.closest('#btn-quick')) return quickJoin();
     if (tg.closest('#btn-direct')) return toggleDirect(true);
     if (tg.closest('#btn-refresh')) return refresh();
     if (tg.closest('#btn-add')) return toggleAdd();
@@ -1949,6 +2010,7 @@
       else if (st.view === 'settings') drawDiscordLink();
       else drawList();
       findLink();
+      findQuick();
     },
     link(l) {
       send({ cmd: 'link_seen' });
@@ -2070,7 +2132,7 @@
       if (st.view === 'news') { unread().forEach((i) => st.newsFresh.add(i.id)); markRead([...st.newsFresh]); drawNews(); }
       drawNewsBadge(); drawNewsBar();
     },
-    server(s) { const i = st.servers.findIndex((x) => x.id === s.id); if (i < 0) st.servers.push(s); else Object.assign(st.servers[i], s); drawList(); },
+    server(s) { const i = st.servers.findIndex((x) => x.id === s.id); if (i < 0) st.servers.push(s); else Object.assign(st.servers[i], s); drawList(); findQuick(); },
   };
 
   // The texts first (the language last used: config.ini's arrives with the first state), then the host.
@@ -2284,6 +2346,7 @@
     if (sampleNews(m)) return;
     const d = st.sample; if (!d) return;
     if (m.cmd === 'settings' && m.language != null) { st.sampleLang = m.language; sampleState(); }
+    if (m.cmd === 'copy_invite') { window.vimp.notice({ kind: 'ok', key: 'toast.invite', vars: { link: `https://vimp.app/join/${m.addr}` } }); return; }
     if (m.cmd === 'versions') { setTimeout(() => window.vimp.versions(sampleVersions()), 500); return; }
     if (m.cmd === 'version_use') return sampleSwitch(m.to);
     // Resume updates: the pin goes, and with auto the newest of the channel installs.

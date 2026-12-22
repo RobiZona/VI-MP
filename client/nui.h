@@ -64,8 +64,9 @@ std::vector<PageError> takeErrors();
 // next frame of the game before it left.
 void flush();
 
-// The server dropped us: every page goes (the helper stays for the next server).
-void reset();
+// The server dropped us: every page goes (the helper stays for the next server), but `keep`'s: the server's loading
+// screen stays over the join (loadscreen.h) until it is closed.
+void reset(const std::string& keep = std::string());
 
 // The player's own pages (personal.h): shown in a sandbox apart from the resources' pages (cli/src/nui.rs). They
 // call nothing back, never take the focus, and get only `personalMessage` (the fixed feed). reset() leaves them.

@@ -222,6 +222,10 @@ target_compile_options(netlost_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(filecache_test filecache_test.cpp)
 target_compile_options(filecache_test PRIVATE /W4 /EHsc /utf-8)
 
+# loadscreen_test: loadscreen.h (the server's loading screen: the marker, the launcher's folder, when it closes), no game.
+add_executable(loadscreen_test loadscreen_test.cpp)
+target_compile_options(loadscreen_test PRIVATE /W4 /EHsc /utf-8)
+
 # sessionseal_test: sessionseal.h (X25519, HMAC-SHA256, the session key and the wrapped file key), no game.
 add_executable(sessionseal_test sessionseal_test.cpp)
 target_compile_options(sessionseal_test PRIVATE /W4 /EHsc /utf-8)
@@ -231,6 +235,10 @@ add_executable(localplate_test localplate_test.cpp)
 target_compile_options(localplate_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(platesync_test platesync_test.cpp)
 target_compile_options(platesync_test PRIVATE /W4 /EHsc /utf-8)
+
+# signtext_test: signtext.h (the number on a police car) over a made-up item list, no game.
+add_executable(signtext_test signtext_test.cpp)
+target_compile_options(signtext_test PRIVATE /W4 /EHsc /utf-8)
 
 # mapper_test: mapper.h (map files of resources: .rmp and IMZ, props made and removed by distance), no game.
 add_executable(mapper_test mapper_test.cpp)
@@ -314,6 +322,10 @@ target_compile_options(look_test PRIVATE /W4 /EHsc /utf-8)
 # grime_test: wet and bloody clothes (grime.h), no game.
 add_executable(grime_test grime_test.cpp)
 target_compile_options(grime_test PRIVATE /W4 /EHsc /utf-8)
+
+# typing_test: the typing dots on name tags (typing.h), no game.
+add_executable(typing_test typing_test.cpp)
+target_compile_options(typing_test PRIVATE /W4 /EHsc /utf-8)
 
 # shot_test: a screenshot's parts with no Direct3D (shot.h: size, pixels, shrinking, base64), no game.
 add_executable(shot_test shot_test.cpp)
@@ -416,6 +428,10 @@ target_link_libraries(pads_test PRIVATE xinput)
 # arm_test: arming a copy of another player (arm.h: give, wait, draw, put away), no game.
 add_executable(arm_test arm_test.cpp)
 target_compile_options(arm_test PRIVATE /W4 /EHsc /utf-8)
+
+# refbudget_test: how many references for the game's entities may still be made (refbudget.h), no game.
+add_executable(refbudget_test refbudget_test.cpp)
+target_compile_options(refbudget_test PRIVATE /W4 /EHsc /utf-8)
 
 # gear_test: what a player carries and does with their hands (gear.h: the loadout, gadget use, pointing), no game.
 add_executable(gear_test gear_test.cpp)

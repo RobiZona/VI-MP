@@ -1556,6 +1556,44 @@
       "example": "SendNUIMessage({ action = 'open', title = 'Garage' })"
     },
     {
+      "name": "SendLoadingScreenMessage",
+      "aliases": [],
+      "category": "NUI",
+      "side": "client",
+      "origin": "fivem",
+      "params": [
+        {"name": "message", "type": "table|string", "desc": "A Lua table (sent as JSON) or a raw JSON string."}
+      ],
+      "returns": [{"type": "boolean", "desc": "false on a client without loading screens."}],
+      "summary": "Sends a message to the server's loading screen page (the resource with `loadscreen` in its fxmanifest).",
+      "notes": "The page shows from the first moment of the join (docs/NUI.md). Received in JS via window.addEventListener('message', ...).",
+      "example": "SendLoadingScreenMessage({ type = 'state', progress = 0.5 })"
+    },
+    {
+      "name": "ShutdownLoadingScreenNui",
+      "aliases": [],
+      "category": "NUI",
+      "side": "client",
+      "origin": "fivem",
+      "params": [],
+      "returns": [],
+      "summary": "Closes the server's loading screen page.",
+      "notes": "With `loadscreen_manual_shutdown 'yes'` only this closes it (or VI:MP, three minutes after the player is in). ShutdownLoadingScreen() is the game's own native and does not touch the page.",
+      "example": "ShutdownLoadingScreenNui()"
+    },
+    {
+      "name": "VimpIsLoadingScreenShown",
+      "aliases": [],
+      "category": "NUI",
+      "side": "client",
+      "origin": "vimp",
+      "params": [],
+      "returns": [{"type": "boolean", "desc": "Whether the server's loading screen still shows."}],
+      "summary": "Whether the server's loading screen page still covers the game.",
+      "notes": "VI:MP's own. FiveM's GetIsLoadingScreenActive() is the game's native.",
+      "example": "if VimpIsLoadingScreenShown() then ShutdownLoadingScreenNui() end"
+    },
+    {
       "name": "RegisterNUICallback",
       "aliases": ["RegisterNuiCallback"],
       "category": "NUI",
@@ -1950,6 +1988,36 @@
       "summary": "Sets a locally controlled vehicle's plate or pins the text from a server resource.",
       "notes": "A client cannot change another owner's vehicle or override a server assignment. A server assignment survives ownership changes until a server resource replaces it or the vehicle is removed.",
       "example": "local ok = SetVehicleNumberPlateText(vehicle, 'VIMP 42')"
+    },
+    {
+      "name": "GetVehicleSignText",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {"name": "vehicle", "type": "integer", "desc": "Local vehicle handle."}
+      ],
+      "returns": [
+        {"name": "text", "type": "string|nil", "desc": "The number on the car, or nil if it has none."}
+      ],
+      "summary": "Reads the number on a police car.",
+      "example": "local number = GetVehicleSignText(vehicle)"
+    },
+    {
+      "name": "SetVehicleSignText",
+      "category": "Game Helpers",
+      "side": "client",
+      "origin": "wrapper",
+      "params": [
+        {"name": "vehicle", "type": "integer", "desc": "Local vehicle handle."},
+        {"name": "text", "type": "string", "desc": "1 to 3 letters, digits or hyphens. Letters become uppercase."}
+      ],
+      "returns": [
+        {"name": "ok", "type": "boolean", "desc": "True if the text was put on the vehicle."}
+      ],
+      "summary": "Writes the number on a police car: roof, sides and plate.",
+      "notes": "Call it before the vehicle gets a livery that shows the number: the game draws it once. Only in this game: send the text to every client with an event.",
+      "example": "SetVehicleSignText(vehicle, '041')"
     },
     {
       "name": "GetVehicleFuelState",

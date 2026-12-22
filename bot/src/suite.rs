@@ -1,6 +1,6 @@
 //! Layouts relative to the field supplied by /synctest. Each bot has its own
 //! single-lane field, so repeating a lane never widens the original row.
-use crate::synctest::{available_lanes, Field, Kind, START_M};
+use crate::synctest::{suite_lanes, Field, Kind, START_M};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Suite { Mixed, Crowd, Traffic, Chase, Interaction, Dynamic }
@@ -24,7 +24,7 @@ impl Suite {
     pub fn kinds(self, n: usize) -> Vec<Kind> {
         use Kind::*;
         let cycle = match self {
-            Self::Mixed => available_lanes().collect(),
+            Self::Mixed => suite_lanes().collect(),
             Self::Crowd => vec![Walk, Run, Jump, RunJump, Turn, StopTurn, Sprint, Crouch],
             Self::Traffic => vec![Car, CarRide, Steer, Hazards, Ambulance, Doors, Lights, Park],
             Self::Chase => vec![Car],
@@ -73,7 +73,7 @@ mod tests {
     fn repeats_all_lanes_in_order() {
         let kinds = Suite::Mixed.kinds(64);
         assert_eq!(&kinds[..29], &kinds[29..58]);
-        assert_eq!(kinds[..29], available_lanes().collect::<Vec<_>>());
+        assert_eq!(kinds[..29], suite_lanes().collect::<Vec<_>>());
         assert!("unknown".parse::<Suite>().is_err());
     }
 

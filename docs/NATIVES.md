@@ -67,6 +67,8 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `GetGroundZFor_3dCoord` | Finds the ground Z elevation beneath a 3D world position. |
 | `GetVehicleNumberPlateText` | Reads the local vehicle plate or the last plate known to the server. |
 | `SetVehicleNumberPlateText` | Sets a locally controlled vehicle's plate or pins the text from a server resource. |
+| `GetVehicleSignText` | Reads the number on a police car. |
+| `SetVehicleSignText` | Writes the number on a police car: roof, sides and plate. |
 | `GetVehicleFuelState` | Reads tank capacity, fuel level and fraction from a local vehicle. |
 | `GetVehicleFuelLevel` | Reads litres of fuel; a valid empty tank returns zero. |
 | `SetVehicleFuelLevel` | Sets litres in a locally controlled tank and verifies the result. |

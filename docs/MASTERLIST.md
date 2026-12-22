@@ -24,7 +24,9 @@ set sv_master 1
 | `sv_masterUrl` | `https://masterlist.vimp.app/heartbeat` | Where the heartbeat goes. Only `http://` and `https://` URLs are accepted |
 
 The server must listen on an address other players can reach (`0.0.0.0`, with the UDP port and the TCP port of
-the same number open in the firewall). If it listens on `127.0.0.1` only, the server warns in its window.
+the same number open in the firewall). If it listens on `127.0.0.1` only, the server warns in its window. A listed
+server also asks the home router to forward both ports to it (UPnP) and logs what came of it, one `upnp:` line,
+again only when that changes ([HOSTING.md](HOSTING.md#2-let-players-in-ports-firewall-router)).
 
 ## What is sent
 

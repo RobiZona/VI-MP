@@ -1728,6 +1728,25 @@ impl Host {
                     }
                 }
             }
+            // The invite link of a server (vimp.app/join/<addr>, the page Discord's Join button opens too): only for an
+            // address someone else can reach, the same rule as Discord's (discord::join_url).
+            "copy_invite" => {
+                if let Some(addr) = field(msg, "addr") {
+                    match crate::discord::join_url(&addr) {
+                        Some(url) => {
+                            if clipboard(&url) {
+                                self.notice_key("ok", "toast.invite", &[("link", &url)], &format!("Invite link copied: {url}"));
+                            }
+                        }
+                        None => self.notice_key(
+                            "info",
+                            "toast.invite.local",
+                            &[],
+                            "This address only works on your own PC or network, so it has no invite link.",
+                        ),
+                    }
+                }
+            }
             "host_save" => {
                 let ctx = Ctx::load();
                 let (cfg, bad) = host_cfg_from(msg, host_cfg(&ctx));

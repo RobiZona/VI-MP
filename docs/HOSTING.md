@@ -146,7 +146,7 @@ The server uses **one port number for two protocols**:
 | Protocol | Port | What for |
 |---|---|---|
 | UDP | 7788 | The game itself, voice chat, and the launcher's ping and player count |
-| TCP | 7788 (the same number) | FiveM-style `info.json`, `players.json` and `dynamic.json`, the resources' client files the launcher downloads before joining (`/vimp/files.json`, `/vimp/file/<sha256>`), the streamed files (`/vimp/stream.json`, `/vimp/stream/<sha256>`, docs/MAPS.md), and the masterlist's check that the server is reachable |
+| TCP | 7788 (the same number) | FiveM-style `info.json`, `players.json` and `dynamic.json`, the resources' client files the launcher downloads before joining (`/vimp/files.json`, `/vimp/file/<sha256>`; up to 6 connections per player, each kept open with several requests in flight, so a far server costs little more than a near one), the streamed files (`/vimp/stream.json`, `/vimp/stream/<sha256>`, docs/MAPS.md), the loading screen (`/vimp/loadscreen.json`, `/vimp/loadscreen/<sha256>`, docs/NUI.md), and the masterlist's check that the server is reachable |
 
 Open **both**. With only UDP, players can still join, but the launcher cannot download the resources ahead (the
 game then gets them over the game connection, which is slower) and the server never appears in the Public tab.
@@ -154,9 +154,14 @@ game then gets them over the game connection, which is slower) and the server ne
 1. **Firewall.** The first time `vimp-server.exe` listens on `0.0.0.0`, Windows asks to allow it: allow it on
    private and public networks. If you missed the prompt, add an inbound rule for UDP and TCP 7788 in Windows
    Defender Firewall. On a VPS, open the port in the provider's firewall (security group) too.
-2. **Router (home connection).** Forward UDP 7788 and TCP 7788 to the LAN address of the PC that hosts. If your
-   provider uses CGNAT (your router's WAN address is not your public address), forwarding will not work: use a
-   VPS, or a VPN such as Tailscale, ZeroTier or Radmin VPN and give players its address.
+2. **Router (home connection).** A server listed in the Public tab (`set sv_master 1`) asks the router to forward
+   UDP and TCP 7788 to this PC by itself (UPnP), keeps it while it runs, and says in its window what came of it:
+   `upnp: the router (...) forwards UDP and TCP 7788 to this PC (...); public address ...`, or why not. Many home
+   routers have UPnP on; if yours does not answer (`upnp: no router answered`), turn UPnP on in the router or
+   forward UDP 7788 and TCP 7788 to the LAN address of the PC that hosts by hand. If your provider uses CGNAT (the
+   router's public address is not yours; the server says `CGNAT` when the router tells it), no forwarding works:
+   use a VPS, or a VPN such as Tailscale, ZeroTier or Radmin VPN and give players its address. A server that is
+   not listed opens nothing in the router.
 3. **Check it.** From another network, a friend types your public address in **Direct connect** (`IP:7788`, or just
    the IP for 7788). On your own network, the launcher's **Local** tab finds it by itself.
 
@@ -259,9 +264,16 @@ the last second and its memory. Admins see the same in the game: F8, then `resmo
 `profiler view`: it writes a page with the calls of each tick ([profiler](CONSOLE.md#profiler)).
 
 **Kick and ban.** In the console, or in the chat with a slash for players who have the ACE:
-`kick <id> [reason]`, `ban <id|identifier> [minutes] [reason]` (no minutes or 0: for good),
+`kick <id|uid:n> [reason]`, `ban <id|uid:n|identifier> [minutes] [reason]` (no minutes or 0: for good),
 `unban <identifier|#n>`, `banlist`. A ban covers the player's install (`license:`) and network address (`ip:`).
 Bans are kept in `bans.json` beside `server.cfg`.
+
+**Player numbers.** A player's id (the `#3` of `kick 3`) changes every time they join. Each player also gets a number
+that stays theirs on this server: the first player ever is `uid:1`, the next new one `uid:2`, and so on, kept by their
+install's license in `player-ids.txt` beside `server.cfg` (a number is never given twice). A player types `/id` to see
+both; `kick` and `ban` take `uid:<n>` too, and `ban uid:<n>` works for someone who is not on (it bans their license).
+Scripts read it as the `uid:` identifier. A game that sends no install key has no number. Keep `player-ids.txt` with
+the rest when you move or update the server: a new one gives the numbers again from 1.
 
 **Chat moderation.** With the `admin` resource running, `/mute <id|name>` blocks ordinary chat and
 `/unmute <id|name>` restores it. Mutes do not affect commands or voice and are cleared on disconnect.
@@ -364,6 +376,10 @@ so the cache folder and the HTTP port do not give your scripts away.
 - **Losing or replacing it is not fatal**, but every player's cache for your server becomes useless and they
   download everything again.
 
+The loading screen's page (a resource with `loadscreen`, such as the default `vimp-loadscreen`) is the exception: its
+files (HTML, CSS, pictures, fonts, not its scripts) go unsealed, because the player sees it before joining. Put
+nothing in them you would not show to everyone who connects.
+
 A player who joined can still read the client scripts from the game's memory, as in any game that runs server
 scripts: keep secrets in server scripts, which never leave your machine.
 
@@ -441,6 +457,7 @@ Everything that matters is beside `server.cfg`:
 | `resources.key` | The key your resources are sealed with (private) |
 | `bans.json` | Bans |
 | `server-keys.txt` | Licenses linked to players' per-server keys ([SERVER-KEYS.md](SERVER-KEYS.md)) |
+| `player-ids.txt` | The number each player keeps on this server (`uid:<n>`) |
 | `vimp.db` | What resources saved (KVP, database) |
 
 ## When something goes wrong

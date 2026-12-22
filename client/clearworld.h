@@ -9,7 +9,9 @@
 // makes a reference of a pointer with one function, 0x2A6520(entity, Entity* out, int mode), read from the dump
 // (build 1.0.2.1): GET_VEHICLE_PED_IS_USING's handler (0x4BF5050) finds the vehicle's pointer and ends in
 // `jmp 0x2A6520` with mode 2 (an existing reference if the entity has one: 0x512AEA0; else a new one: 0x445690).
-// 434 calls and 69 jumps to it in .text. Every reference made is checked both ways before use: the game's own
+// 434 calls and 69 jumps to it in .text. Any mode but 1 and 2 gives only an existing one. A new one takes a place in
+// a table of fixed size (the pointer to it at +0x98F84A0, read by the maker at 0xD3BB32: +0xC its size, +0x10 the
+// places used); with none left the maker runs into an int3 and the game closes. refbudget.h leaves the game its part. Every reference made is checked both ways before use: the game's own
 // resolver (+0xC51680, what GET_ENTITY_MODEL uses) must give the same pointer back, and DOES_ENTITY_EXIST must say
 // yes. Before anything, our own ped: its pointer made into a reference must equal PLAYER_PED_ID(), or nothing is
 // touched. GET_PED_NEARBY_PEDS / _VEHICLES write into a script array whose layout with 16-byte references is not
@@ -31,12 +33,14 @@
 // them, cars only when freeroam_cars does not. No chat lines and no line per entity: "world sweep:" every 60 s with
 // what it deleted (and the first failures). A clearworld typed in the chat takes over from a sweep under way.
 #pragma once
+#include "refbudget.h"
 
 namespace clearworld {
 
 constexpr float kRadius = 150.0f;
 constexpr int kPerFrame = 4;
 constexpr size_t kMakeRefRva = 0x2A6520;
+constexpr size_t kRefTableRva = 0x98F84A0;
 
 struct Target {
     Entity ref;
@@ -71,20 +75,50 @@ struct Sweep {
     bool startSaid = false;
 } g_sweep;
 
-bool guardedMakeRef(uintptr_t obj, Entity& out) {
+// The game's table of references; false: not readable.
+bool refTable(uint32_t& capacity, uint32_t& used) {
+    capacity = used = 0;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(getGameBase());
+    uint64_t table = 0;
+    return base && readU64(base + kRefTableRva, table) && plausiblePtr(table) && readU32(table + 0xC, capacity) &&
+           readU32(table + 0x10, used);
+}
+
+// Whether one more reference may be made. Said once each time a limit is reached.
+bool refRoom(refbudget::For who) {
+    static bool saidOf[2] = {};
+    bool& said = saidOf[who == refbudget::For::List];
+    uint32_t capacity = 0, used = 0;
+    refTable(capacity, used);
+    const uint32_t room = refbudget::room(capacity, used, who);
+    if (!room && !said) {
+        said = true;
+        logf("references: %u of %u in use: no new ones for %s until some are free", used, capacity,
+             who == refbudget::For::List ? "the objects of GetGamePool" : "the game's own entities");
+    } else if (said && room > capacity / 8) {
+        said = false;
+    }
+    return room > 0;
+}
+
+// The reference the entity has, else a new one while refRoom allows it.
+bool guardedMakeRef(uintptr_t obj, Entity& out, refbudget::For who = refbudget::For::Client) {
     out = Entity{};
     uintptr_t base = reinterpret_cast<uintptr_t>(getGameBase());
     if (!base || !obj) return false;
     using Fn = void (*)(uintptr_t, Entity*, int);
     __try {
-        reinterpret_cast<Fn>(base + kMakeRefRva)(obj, &out, 2);
+        const auto make = reinterpret_cast<Fn>(base + kMakeRefRva);
+        make(obj, &out, 0);  // only one it has
+        if (out.valid() || !refRoom(who)) return out.valid();
+        make(obj, &out, 2);
         return out.valid();
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 // A reference for a pool pointer, checked both ways; false: not usable.
-bool refOf(uintptr_t obj, Entity& out) {
-    if (!guardedMakeRef(obj, out)) return false;
+bool refOf(uintptr_t obj, Entity& out, refbudget::For who = refbudget::For::Client) {
+    if (!guardedMakeRef(obj, out, who)) return false;
     return resolveEntity(&out) == obj && ENTITY::DOES_ENTITY_EXIST(out);
 }
 
@@ -397,11 +431,134 @@ void newPedsStep(Ped me, uint64_t now) {
     }
 }
 
+// world_sweep_new for cars: a car the game makes, anywhere on the map, goes once it has been there kNewCarWaitMs.
+// The 2 s world_sweep only reaches world_sweep_radius (300 m), and the police cars, fire engines, ambulances and buses
+// the game still sends out with its traffic off were seen driving about further off. Every frame the vehicle pool is
+// walked (pointers only); a pointer not there the frame before is new. After kNewCarWaitMs (our own copies and a
+// resource's CreateVehicle are made mission entities a few frames after they appear in the pool) it is deleted, with
+// the game's own people in it, unless it is ours, a remote player's copy (or the car one sits in), a mission entity,
+// or someone in it is a player, one of our copies or a mission entity. Up to kNewPerFrame a frame. Its first pass
+// takes every car already in the pool as new, so the ones left from before the world was emptied go too.
+// "world sweep cars:" every 60 s in the log, and the model of each car kept as a mission entity (the first 12).
+constexpr uint64_t kNewCarWaitMs = 1500;
+constexpr int kNewCarsSaid = 12;
+struct NewCars {
+    std::unordered_set<uintptr_t> seen;
+    std::vector<std::pair<uintptr_t, uint64_t>> waiting;  // new ones and when they were first seen
+    std::unordered_set<uint64_t> missionSaid;             // models said as kept mission entities
+    uint64_t saidAt = 0;
+    int deleted = 0, people = 0, kept = 0, mission = 0, failed = 0, failSaid = 0;
+    bool startSaid = false;
+} g_newCars;
+
+void newCarsStep(Ped me, uint64_t now) {
+    if (!g_cfg.playersOnly || !g_cfg.emptyWorld || g_refBroken || trafficsync::active()) return;
+    if (freeroam::g.on && freeroam::g.cars >= 0) return;  // freeroam_cars sets the cars: they stay
+    if (getGameVersion() != 1794606036u) {
+        if (!g_newCars.startSaid) logf("world sweep cars: only build 1.0.2.1 is known (0x2A6520); off");
+        g_newCars.startSaid = true;
+        return;
+    }
+    if (!g_newCars.startSaid) {
+        uintptr_t mine = resolveEntity(&me);
+        Entity back;
+        if (!mine || !guardedMakeRef(mine, back) || back != me) {
+            g_refBroken = true;
+            logf("world sweep cars: our ped's reference did not come back as PLAYER_PED_ID(): off");
+            return;
+        }
+        g_newCars.startSaid = true;
+        g_newCars.saidAt = now;
+        logf("world sweep cars: on (a car of the game's own is deleted %llu ms after it appears, anywhere, %d a frame at most)",
+             (unsigned long long)kNewCarWaitMs, kNewPerFrame);
+    }
+    std::unordered_set<uintptr_t> now_;
+    for (uintptr_t p : poolEntries(2, 8192)) {
+        now_.insert(p);
+        if (!g_newCars.seen.count(p)) g_newCars.waiting.emplace_back(p, now);
+    }
+    g_newCars.seen = std::move(now_);
+    if (g_newCars.waiting.empty()) return;
+    int keptN = 0;
+    std::unordered_set<uintptr_t> ours;
+    auto keep = keptPointers(me, keptN, ours);
+    int done = 0;
+    std::vector<std::pair<uintptr_t, uint64_t>> later;
+    for (auto& [p, since] : g_newCars.waiting) {
+        if (!g_newCars.seen.count(p)) continue;  // gone already
+        if (done >= kNewPerFrame || now - since < kNewCarWaitMs) {
+            later.emplace_back(p, since);
+            continue;
+        }
+        ++done;
+        if (keep.count(p)) {
+            ++g_newCars.kept;
+            continue;
+        }
+        Entity ref;
+        if (!refOf(p, ref)) {
+            ++g_newCars.kept;
+            continue;
+        }
+        bool mission = false;
+        if (!guardedBool(0xB24B442EEC7E6F09ull, ref, mission)) {  // IS_ENTITY_A_MISSION_ENTITY
+            ++g_newCars.kept;
+            continue;
+        }
+        if (mission) {
+            ++g_newCars.mission;
+            uint64_t model = modelOf(ref);
+            if (g_newCars.missionSaid.size() < kNewCarsSaid && g_newCars.missionSaid.insert(model).second)
+                logf("world sweep cars: a car of model 0x%016llX kept: a mission entity (a script's)", (unsigned long long)model);
+            continue;
+        }
+        // Who is in it: a player, one of ours or a mission entity keeps the car; the game's own people go with it.
+        std::vector<Entity> riders;
+        bool keepCar = false;
+        for (int seat = -1; seat <= 15 && !keepCar; ++seat) {
+            Entity r = pedInSeat(ref, seat);
+            if (!r.valid() || !ENTITY::DOES_ENTITY_EXIST(r)) continue;
+            uintptr_t rp = resolveEntity(&r);
+            bool rMission = false, rPlayer = false;
+            if (!rp || keep.count(rp) || !guardedBool(0xB24B442EEC7E6F09ull, r, rMission) || rMission ||
+                !guardedBool(0x73934974EDACB3CBull, r, rPlayer) || rPlayer) {  // IS_ENTITY_A_MISSION_ENTITY, IS_PED_A_PLAYER
+                keepCar = true;
+                break;
+            }
+            riders.push_back(r);
+        }
+        if (keepCar) {
+            ++g_newCars.kept;
+            continue;
+        }
+        for (Entity& r : riders)
+            if (guardedDelete(r, false) && !ENTITY::DOES_ENTITY_EXIST(r)) ++g_newCars.people;
+        uint64_t model = modelOf(ref);
+        if (!guardedDelete(ref, true) || ENTITY::DOES_ENTITY_EXIST(ref)) {
+            ++g_newCars.failed;
+            if (g_newCars.failSaid++ < 5) logf("world sweep cars: a car (model 0x%016llX) could not be deleted", (unsigned long long)model);
+            continue;
+        }
+        ++g_newCars.deleted;
+    }
+    g_newCars.waiting = std::move(later);
+    if (now - g_newCars.saidAt >= 60000) {
+        if (g_newCars.deleted || g_newCars.failed || g_newCars.mission)
+            logf("world sweep cars: %d cars of the game's own deleted in the last %llu s (with %d people in them; %d kept: ours, "
+                 "players' or with a player in them; %d kept as mission entities; %d failed; %zu waiting)",
+                 g_newCars.deleted, (unsigned long long)((now - g_newCars.saidAt) / 1000), g_newCars.people, g_newCars.kept,
+                 g_newCars.mission, g_newCars.failed, g_newCars.waiting.size());
+        g_newCars.saidAt = now;
+        g_newCars.deleted = g_newCars.people = g_newCars.kept = g_newCars.mission = g_newCars.failed = 0;
+    }
+}
+
 // Every frame, from tick().
 void step(Ped me, uint64_t now) {
     {
         bool upNew = me.valid() && !DLC::GET_IS_LOADING_SCREEN_ACTIVE() && CAM::IS_SCREEN_FADED_IN();
         if (upNew) newPedsStep(me, now);
+        if (upNew) newCarsStep(me, now);
     }
     if (g.on) {
         for (int k = 0; k < kPerFrame && g.at < g.list.size(); ++k, ++g.at) {

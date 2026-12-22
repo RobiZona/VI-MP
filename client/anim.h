@@ -49,6 +49,14 @@ inline uint8_t motionOf(const MotionIn& s) {
     return static_cast<uint8_t>(s.gait < 0 ? 0 : s.gait > 3 ? 3 : s.gait);
 }
 
+// Persistent tasks belong to the materialized ped. Preserve the remote's desired
+// MOTION / ACTIVITY nodes: they tell the next body whether it still needs a task.
+inline void forgetPersistentTasks(uint8_t& stance, uint8_t& chute, uint32_t& scenario) {
+    if (stance == 4 || stance == 5) stance = 0; // chute / scenario
+    chute = 0;
+    scenario = 0;
+}
+
 // ---- jump detector ----------------------------------------------------------------------------
 // A jump is IS_PED_JUMPING, or rising faster than `vz` m/s on foot (not swimming, climbing or in a vehicle). The flag is
 // held `holdMs` after the last frame that said so, so the 20 Hz pose carries it; a new jump (the rising edge) only
@@ -165,6 +173,16 @@ inline bool parkedCarDriven(bool hasDriver, float speedMps) { return hasDriver |
 constexpr float kMeleeLeashM = 1.5f;
 constexpr float kMeleeBackM = 0.6f;
 inline bool meleeLeashed(bool leashed, float offPoseM) { return leashed ? offPoseM > kMeleeBackM : offPoseM > kMeleeLeashM; }
+
+// A player's own moves on its copy. The fighting AI picks moves of its own, and while it plays one it ignores the move
+// it is told (21-12: 40 % of them played). So the AI only fights here to play a move its player made: a player whose
+// moves come gets no AI between them. One whose moves never came (an older client) gets the AI after kMeleeAiAfterMs.
+constexpr uint64_t kMeleeAiAfterMs = 1500;
+constexpr uint64_t kMeleeMoveWaitMs = 900;  // a move that has not started by then is dropped
+constexpr float kMeleeMoveLeashM = 3.0f;    // told a move, a copy fights again from this far instead of walking back first
+inline bool meleeAiFights(bool movesHeard, bool moveWanted, uint64_t sinceFightMs) {
+    return moveWanted || (!movesHeard && sinceFightMs >= kMeleeAiAfterMs);
+}
 
 constexpr float kBailMps = 4.0f;
 constexpr int kLeaveBailFlags = 4160;

@@ -63,6 +63,46 @@ int main() {
         a.forget(11000);
         CHECK(a.lastAsk.size() == 1 && a.lastAsk.count(8));
     }
+    {  // X2: our car about to hit it is asked for before the touch.
+        auto driving = [](float ahead, float side, float mps) {
+            In in;
+            in.serverTakes = in.serverRams = in.weDrive = true;
+            in.dist = ahead;
+            in.to[0] = side;
+            in.to[1] = ahead;
+            in.vel[1] = mps;
+            return in;
+        };
+        Asker a;
+        CHECK(!a.ram(k, 7, driving(20.f, 0.f, 20.f), 1000));  // 0.78 s away: not yet
+        CHECK(a.ram(k, 7, driving(16.f, 0.f, 20.f), 1200));   // 0.58 s
+        CHECK(!a.ram(k, 7, driving(14.f, 0.f, 20.f), 1300));  // asked already
+        In t = driving(5.f, 0.f, 20.f);
+        t.touching = true;
+        CHECK(a.step(k, 7, t, 1500));                          // the touch is asked for all the same
+        CHECK(aboutToHit(k, driving(16.f, 2.f, 20.f)));        // clips its corner
+        CHECK(!aboutToHit(k, driving(16.f, 3.f, 20.f)));       // passes by in the next lane
+        CHECK(!aboutToHit(k, driving(-6.f, 0.f, 20.f)));       // behind us
+        CHECK(!aboutToHit(k, driving(5.f, 0.f, 3.f)));         // parking: the touch is soon enough
+        CHECK(aboutToHit(k, driving(28.f, 0.f, 40.f)));
+        In in = driving(16.f, 0.f, 20.f);
+        in.to[2] = 4.f;  // the floor above
+        CHECK(!aboutToHit(k, in));
+        in = driving(16.f, 0.f, 20.f);
+        in.serverRams = false;  // an older server
+        CHECK(!aboutToHit(k, in));
+        in = driving(16.f, 0.f, 20.f);
+        in.driven = true;
+        CHECK(!aboutToHit(k, in));
+        in = driving(16.f, 0.f, 20.f);
+        in.ours = true;
+        CHECK(!aboutToHit(k, in));
+        in = driving(16.f, 0.f, 20.f);
+        in.weDrive = false;  // a passenger, or on foot
+        CHECK(!aboutToHit(k, in));
+        a.forget(20000);
+        CHECK(a.lastRam.empty() && a.lastAsk.empty());
+    }
     std::printf("pushask_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -712,7 +712,8 @@ function SetPlayerOutfitRefs(snapshot) end
 --- Sets the activity text shown by Discord.
 --- Only the most recently updated resource is shown. Stopping it restores the previous activity.
 ---@param text string #Up to 128 characters. An empty string releases this resource's activity.
-function SetRichPresence(text) end
+---@param state? string #Optional second line, up to 128 characters. Omit to clear the previous state.
+function SetRichPresence(text, state) end
 
 --- Sets a locally controlled tank to a fraction of its capacity.
 --- Local fuel only (build 1.0.2.1); no network synchronization or persistence.

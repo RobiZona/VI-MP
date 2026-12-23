@@ -445,7 +445,7 @@ int presenceTest() {
     scripts::init(env, ".");
     startTestResource("first", R"lua(
         SetDiscordAppId("123456")
-        SetRichPresence("Race")
+        SetRichPresence("Race", "Lap 2/3")
         SetDiscordRichPresenceAsset("race")
         SetDiscordRichPresenceAssetText("Big")
         SetDiscordRichPresenceAssetSmall("car")
@@ -454,13 +454,14 @@ int presenceTest() {
         SetDiscordRichPresenceAction(1, "Second", "https://example.org")
         SetDiscordRichPresenceAction(2, "Third", "https://example.org")
         SetRichPresence("ignored\0injected")
+        SetRichPresence("ignored", "invalid\0state")
     )lua");
     scripts::tick();
-    const char expected[] = "123456\0Race\0race\0Big\0car\0Small\0First\0https://example.com/a\0Second\0https://example.org";
+    const char expected[] = "123456\0Race\0race\0Big\0car\0Small\0First\0https://example.com/a\0Second\0https://example.org\0Lap 2/3";
     if (std::memcmp(data+4, expected, sizeof(expected))) ++g_errors;
-    startTestResource("second", "SetRichPresence('Solo')");
+    startTestResource("second", "SetRichPresence('Race', 'Lap 1/2'); SetRichPresence('Solo')");
     scripts::tick();
-    if (data[4] || std::strcmp(data+5,"Solo") || data[10]) ++g_errors;
+    if (data[4] || std::strcmp(data+5,"Solo") || data[10] || data[18]) ++g_errors;
     const std::string second = "second";
     scripts::onBlob(5, std::vector<uint8_t>(second.begin(),second.end()));
     if (std::memcmp(data+4, expected, sizeof(expected))) ++g_errors;

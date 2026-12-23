@@ -1,7 +1,7 @@
 #pragma once
 
 // A one-way local mailbox to the launcher. No Discord pipe, files or network in the game.
-// Layout shared with cli/src/discord.rs: one lock word, then ten NUL-terminated UTF-8 fields.
+// Layout shared with cli/src/discord.rs: one lock word, then eleven NUL-terminated UTF-8 fields.
 // Only the launcher creates the section. A client started without it has nothing to send to.
 #include <windows.h>
 #include <array>
@@ -12,8 +12,8 @@
 namespace discord_presence {
 constexpr size_t capacity = 8192;
 struct Activity {
-    // app, details, large image/text, small image/text, two label/URL pairs.
-    std::array<std::string, 10> fields;
+    // app, details, large image/text, small image/text, two label/URL pairs, optional state.
+    std::array<std::string, 11> fields;
     uint64_t revision = 0;
 };
 

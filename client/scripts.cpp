@@ -2401,15 +2401,17 @@ int h_discord_presence(lua_State* L) {
     if (index < 0 || index >= 10 || index == 7 || index == 9) return 0;
     const auto slot = static_cast<size_t>(index);
     const bool button = slot >= 6;
-    size_t len = 0, urlLen = 0;
+    size_t len = 0, extraLen = 0;
     const char* value = luaL_optlstring(L, 2, "", &len);
-    const char* url = button ? luaL_optlstring(L, 3, "", &urlLen) : "";
+    const char* extra = (button || slot == 1) ? luaL_optlstring(L, 3, "", &extraLen) : "";
     // Bound the bytes before copying from Lua. The launcher checks characters and URLs independently.
     const size_t limit = slot == 0 ? 20 : button ? 128 : (slot == 2 || slot == 4) ? 256 : 512;
-    if (len > limit || urlLen > 512 || std::memchr(value, 0, len) || std::memchr(url, 0, urlLen)) return 0;
-    if (button && (!len || !urlLen)) len = urlLen = 0;
+    if (len > limit || extraLen > 512 || std::memchr(value, 0, len) || std::memchr(extra, 0, extraLen)) return 0;
+    if (button && (!len || !extraLen)) len = extraLen = 0;
     a.fields[slot].assign(value, len);
-    if (button) a.fields[slot+1].assign(url, urlLen);
+    if (button) a.fields[slot+1].assign(extra, extraLen);
+    // Keep the ten original fields in place. A one-argument call also clears any previous state.
+    if (slot == 1) a.fields[10].assign(extra, len ? extraLen : 0);
     // Clearing the description relinquishes the entire override until the next setter.
     a.revision = (slot == 1 && len == 0) ? 0 : ++g_revision;
     g_presenceDirty = true;

@@ -555,7 +555,7 @@ function GetGameBuildNumber() return host.game_build and host.game_build() or 0 
 if not IS_SERVER then
 	function GetCurrentServerEndpoint() return host.server_endpoint and host.server_endpoint() end
 	function SetDiscordAppId(id) host.discord_presence(0, id) end
-	function SetRichPresence(text) host.discord_presence(1, text) end
+	function SetRichPresence(text, state) host.discord_presence(1, text, state) end
 	function SetDiscordRichPresenceAsset(key) host.discord_presence(2, key) end
 	function SetDiscordRichPresenceAssetText(text) host.discord_presence(3, text) end
 	function SetDiscordRichPresenceAssetSmall(key) host.discord_presence(4, key) end

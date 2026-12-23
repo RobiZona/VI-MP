@@ -332,7 +332,10 @@ can find on each side. Some are stubs. For example, the server's `GetPlayerToken
 | Commerce (`DoesPlayerOwnSku`...), `GetPlayerGuid` | Do not apply. They can stay as functions that answer "no" |
 
 When the launcher starts the game, `SetDiscordAppId` and `SetRichPresence` select the resource's application
-and text. Pass the public ID as a string. `SetDiscordRichPresenceAsset` and `SetDiscordRichPresenceAssetSmall`
+and text. Pass the public ID as a string. Use `SetRichPresence("Freeroam | 1/8", "Southside")` to set Discord's
+details and state separately. The second argument is optional. Omitting it clears the previous state.
+Discord controls the layout and may hide the state in compact views. Each field supports up to 128 characters.
+`SetDiscordRichPresenceAsset` and `SetDiscordRichPresenceAssetSmall`
 take uploaded asset keys, with hover text from `SetDiscordRichPresenceAssetText` and
 `SetDiscordRichPresenceAssetSmallText`. `SetDiscordRichPresenceAction(index, label, url)` sets slot 0 or 1
 (HTTPS only). The game sends a complete activity for the last resource to write, never a mix of two resources.

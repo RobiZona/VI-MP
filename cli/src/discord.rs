@@ -118,6 +118,7 @@ impl Mailbox {
 pub struct ScriptActivity {
     app: String,
     details: String,
+    state: String,
     assets: Vec<(&'static str, String)>,
     buttons: Vec<(String, String)>,
 }
@@ -156,12 +157,17 @@ impl ScriptActivity {
         if app.is_empty() && details.is_empty() && assets.is_empty() && buttons.is_empty() {
             return None;
         }
-        Some(Self { app: app.into(), details: details.into(), assets, buttons })
+        // Old snapshots end after the buttons. The new field is appended to preserve their layout.
+        let state = std::str::from_utf8(fields.next().unwrap_or_default()).ok()?;
+        Some(Self { app: app.into(), details: details.into(), state: state.into(), assets, buttons })
     }
 
     fn json(&self, since: u64) -> String {
         let details = if self.details.is_empty() { "Playing" } else { &self.details };
         let mut out = format!("{{\"type\":0,\"details\":{},\"timestamps\":{{\"start\":{since}}}", js(&text(details)));
+        if self.state.chars().any(|c| !c.is_control() && !c.is_whitespace()) {
+            out.push_str(&format!(",\"state\":{}", js(&text(&self.state))));
+        }
         if !self.assets.is_empty() {
             let fields: Vec<_> = self.assets.iter().map(|(key,value)| format!("{}:{}", js(key), js(value))).collect();
             out.push_str(&format!(",\"assets\":{{{}}}", fields.join(",")));
@@ -359,6 +365,17 @@ mod tests {
         for state in [game, Presence::Launcher { since: 1 }] {
             assert_eq!(select(&state, Some(&custom), APP_ID), (APP_ID.into(), activity_json(&state)));
         }
+    }
+
+    #[test]
+    fn script_state_is_optional_and_independently_bounded() {
+        let payload = |state: &str| format!("123456\0Freeroam\0\0\0\0\0\0\0\0\0{state}\0");
+        let body = |s: &str| ScriptActivity::decode(payload(s).as_bytes()).unwrap().json(10);
+        assert_eq!(body("Southside"), r#"{"type":0,"details":"Freeroam","timestamps":{"start":10},"state":"Southside"}"#);
+        assert_eq!(body(" \r\n"), body(""));
+        assert!(!body("").contains("\"state\""));
+        assert!(body(&"é".repeat(150)).contains(&format!("\"state\":\"{}\"", "é".repeat(128))));
+        assert!(body("A \"B\"\nC").contains(r#""state":"A \"B\"C""#));
     }
 
     #[test]

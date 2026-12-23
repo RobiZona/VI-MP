@@ -1452,7 +1452,7 @@ const STAGE_STARTING: u8 = 2;
 /// The game's process runs (the guard holds the client for it): the page says "in game".
 const STAGE_INGAME: u8 = 3;
 
-/// How long the game is taken to run whatever the guard says (as the presence does).
+/// How long to wait for the game's process to first hold the client.
 const START_GRACE: Duration = Duration::from_secs(120);
 
 /// What the watch of a started game does next, from what it sees. `running`: the game's process holds the
@@ -1488,6 +1488,17 @@ struct Playing {
     /// Unix seconds.
     since: u64,
     started: Instant,
+}
+
+// Drop the closed game's activity immediately, even during START_GRACE. Check the generation
+// while holding the same lock used to install a new session's mailbox.
+fn finish_playing(playing: &Mutex<Option<Playing>>, generation: &AtomicU64, observed: u64) -> bool {
+    let mut current = playing.lock().unwrap_or_else(|e| e.into_inner());
+    if generation.load(Ordering::SeqCst) != observed {
+        return false;
+    }
+    *current = None;
+    true
 }
 
 /// What the window knows of VI:MP's news (news.rs): the last list it got, and how the last try went.
@@ -2851,7 +2862,7 @@ impl Host {
                     }
                 }
                 Watch::Closed => {
-                    if self.session_gen.load(Ordering::SeqCst) != my_gen {
+                    if !finish_playing(&self.playing, &self.session_gen, my_gen) {
                         return;
                     }
                     if held {
@@ -3056,9 +3067,8 @@ impl Host {
     fn presence(&self, opened: u64, private: bool, asked: &mut Option<Asked>) -> (discord::Presence, Option<discord::ScriptActivity>) {
         let playing = {
             let mut g = self.playing.lock().unwrap_or_else(|e| e.into_inner());
-            // `vimp play` hands the game to its guard before it returns, so a game that runs holds the client;
-            // the first two minutes count as playing whatever the guard says.
-            if g.as_ref().is_some_and(|p| p.started.elapsed() > Duration::from_secs(120) && !crate::game_running()) {
+            // The watcher handles observed exits. Keep a fallback when a newer Connect superseded it.
+            if g.as_ref().is_some_and(|p| p.started.elapsed() > START_GRACE && !crate::game_running()) {
                 *g = None;
             }
             g.clone()
@@ -3080,6 +3090,7 @@ impl Host {
             let custom = if private { None } else { p.mailbox.as_ref().and_then(discord::Mailbox::read) };
             return (discord::Presence::Playing { addr: p.addr, name, players, since: p.since, hide_server: private }, custom);
         }
+        *asked = None;
         if let Some(h) = self.hosted.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             if h.exit.is_none() && matches!(h.child.try_wait(), Ok(None)) {
                 let since = (now_ms() / 1000).saturating_sub(h.started.elapsed().as_secs());
@@ -3600,6 +3611,19 @@ pub fn run(from_explorer: bool, link: Option<String>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_game_exit_releases_only_its_own_presence() {
+        let playing = Mutex::new(Some(Playing {
+            mailbox: None, addr: "127.0.0.1:7788".into(), name: None, since: 0, started: Instant::now(),
+        }));
+        let generation = AtomicU64::new(2);
+        assert_eq!(watch_step(STAGE_INGAME, Duration::from_secs(66), false, true), Watch::Closed);
+        assert!(!finish_playing(&playing, &generation, 1));
+        assert!(playing.lock().unwrap().is_some());
+        assert!(finish_playing(&playing, &generation, 2));
+        assert!(playing.lock().unwrap().is_none());
+    }
 
     #[test]
     fn a_started_game_is_in_game_once_its_process_runs() {

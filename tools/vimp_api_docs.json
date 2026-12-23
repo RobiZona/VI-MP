@@ -1722,12 +1722,13 @@
       "side": "client",
       "origin": "fivem",
       "params": [
-        {"name": "text", "type": "string", "desc": "Up to 128 characters. An empty string releases this resource's activity."}
+        {"name": "text", "type": "string", "desc": "Up to 128 characters. An empty string releases this resource's activity."},
+        {"name": "state", "type": "string", "optional": true, "desc": "Optional second line, up to 128 characters. Omit to clear the previous state."}
       ],
       "returns": [],
       "summary": "Sets the activity text shown by Discord.",
       "notes": "Only the most recently updated resource is shown. Stopping it restores the previous activity.",
-      "example": "SetRichPresence('At the racetrack')"
+      "example": "SetRichPresence('At the racetrack', 'Lap 2/3')"
     },
     {
       "name": "SetDiscordRichPresenceAsset",

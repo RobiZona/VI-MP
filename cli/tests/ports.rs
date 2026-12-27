@@ -44,6 +44,7 @@ const PORTS: &[Port] = &[
     Port { name: "GIMZZY", folder: "GIMZZY build", exe: r"bin\larp.exe", holds: "LARP_DATA_DIR LARP_NO_MODS", mods: "mods", loader: false, prefix: "LARP_" },
     // VODKA: vodka.exe alone in its folder.
     Port { name: "VODKA", folder: "vodka-win64", exe: "vodka.exe", holds: "LARP_DATA_DIR LARP_NO_MODS", mods: "mods", loader: false, prefix: "LARP_" },
+    Port { name: "Vodka Continued", folder: "vodka-continued", exe: "vodka-continued.exe", holds: "LARP_DATA_DIR LARP_NO_MODS", mods: "mods", loader: false, prefix: "LARP_" },
     Port { name: "minixs", folder: "minixs", exe: "minixs.exe", holds: "LARP_DATA_DIR LARP_NO_MODS", mods: "mods", loader: false, prefix: "LARP_" },
     // A larp fork VI:MP has no row for: found by what its program reads.
     Port { name: "newfork (larp)", folder: "somefork", exe: r"bin\newfork.exe", holds: "LARP_DATA_DIR LARP_NO_MODS", mods: "mods", loader: false, prefix: "LARP_" },
@@ -154,6 +155,12 @@ fn every_port_is_found_and_started_on_connect() {
         let mods = root.join(p.mods);
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::copy(stub(&work, p.holds), &exe).unwrap();
+        if p.name == "Vodka Continued" {
+            // Both programs carry LARP_DATA_DIR. Only the engine should receive the game's command.
+            std::fs::write(root.join("vodka-continued-launcher.exe"), b"LARP_DATA_DIR").unwrap();
+            std::fs::write(root.join(".al-release.txt"), "").unwrap();
+            std::fs::write(work.join("config.json"), br#"{"Resolution":{"vodka":"2560x1440","vodka-continued":"1920x1080"}}"#).unwrap();
+        }
         let suspect_home = work.join("Suspect Home");
         if p.prefix == "SUSPECT_" {
             std::fs::create_dir_all(suspect_home.join("data")).unwrap();
@@ -190,6 +197,7 @@ fn every_port_is_found_and_started_on_connect() {
             .env("APPDATA", work.join("roaming"))
             .env("PORTS_TEST_MODS", &mods)
             .env("VICTORY_SUSPECT_HOME", &suspect_home)
+            .env_remove("LARP_RESOLUTION")
             .env_remove("VIMP_LARP")
             .env_remove("VIMP_GAME")
             .output()
@@ -208,6 +216,9 @@ fn every_port_is_found_and_started_on_connect() {
         check(out.status.success(), "vimp play ends well");
         check(said.contains(&format!("starting {} · {}", p.name, p.folder)), "it is found and named");
         check(!started.is_empty(), "its program ran");
+        if p.name == "Vodka Continued" {
+            check(env_is("LARP_RESOLUTION").as_deref() == Some("1920x1080"), "the engine receives Continued's own resolution");
+        }
         // `<exe> run <game> --console series-x --execute`
         let args: Vec<&str> = started.lines().filter_map(|l| l.strip_prefix("arg=")).collect();
         check(args.first() == Some(&"run"), "its first argument is run");

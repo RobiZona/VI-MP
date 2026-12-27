@@ -8,6 +8,7 @@ the same everywhere. Only `vimp.exe` needs to know which layer it starts (`cli/s
 |---|---|---|---|---|
 | larp (larpcity/larp, "CNF") and its forks: larp-amd, GIMZZY's... | `bin\larp.exe` | `LARP_*` | `<folder>\mods` (larp loads it); for AmericasLauncher CNF installs, `OneClickCnfConsole` (`--console`) and `<folder>\options.ini` (`frame_rate`, `stream_budget`, `fsr_fg_version`) are forwarded, plus `LARP_FSR_PATH` when `bin\fsr` exists | yes |
 | VODKA (skuza's larp fork) | `vodka.exe` (alone in its folder) | `LARP_*` | `mods` beside `vodka.exe`; saves, settings.ini and caches where its launcher puts them (`%APPDATA%\app.skuza.vodka\data` and `cache` by default, read from its `launcher-config.json`), else `%LOCALAPPDATA%\larp`. The output resolution, console, VSync and Allow Tearing chosen in its launcher (`launch.resolution`, `launch.console`, `launch.vsync`, `launch.allowTearing` there) are passed as its launcher does (`LARP_RESOLUTION`, `--console`, `LARP_VSYNC=1`, `LARP_NO_TEARING=1`). Its Built-in MFG-Unlocker (`launch.useMfgUnlocker`, `launch.mfgUnlocker`; DLSS frame generation on RTX 20/30/40) goes in `LARP_MFG_UNLOCKER` (the player's own DLL, else `mfg\MFGUnlocker.dll` beside `vodka.exe`), and the `streamline`, `xess` and `fsr` folders beside it in `LARP_STREAMLINE_DIR`, `LARP_XESS_PATH` and `LARP_FSR_PATH`| yes |
+| Vodka Continued | `vodka-continued.exe` | `LARP_*` | `mods` beside the program. AmericasLauncher uses the `vodka-continued` entry for resolution and console. | yes |
 | Vodka-RDNA (VGLALALA's VODKA fork) | `vodka.exe` in a folder named `vodka-rdna...` | `LARP_*` | as VODKA, with its files in `%APPDATA%\app.vglalala.vodka-rdna` | no |
 | minixs and any other larp fork that renamed its program | `minixs.exe`, or any program that reads `LARP_DATA_DIR` (`bin\`, the folder or `target\release\`) | `LARP_*` | `mods` by the program | no |
 | an older larp without its own mods loader | `bin\larp.exe` | `LARP_*` | `<folder>\mods` + VI:MP's loader `bin\xinput1_4.dll` | no |
@@ -23,7 +24,11 @@ VIctory Raptor). Adding a port of a family VI:MP already knows is one row there:
 where its mods and files go and which variables it reads. The row gives it its name in the launcher ("VODKA ·
 vodka-win64") and lets the quick setup look for its folder on the PC.
 
-A VODKA or Vodka-RDNA that AmericasLauncher installed (it leaves `.launcher-source` or `.al-release.txt` in the folder)
+Select `vodka-continued.exe` or its folder for Vodka Continued. VI:MP skips the separate launcher when scanning.
+Standalone VODKA and Continued read launch options from `launcher-config.json` in `%APPDATA%\app.skuza.vodka`,
+or beside the engine when `vodka-portable.txt` is present. An explicit resolution takes precedence over Ultrawide.
+
+VODKA, Vodka Continued or Vodka-RDNA installed by AmericasLauncher (`.launcher-source` or `.al-release.txt` in the folder)
 starts with the console and resolution chosen in AmericasLauncher (`ConsoleMode` and `Resolution` in its `config.json`),
 not with those of VODKA's own launcher. A VODKA it built from source uses its data folder (`VodkaRoot`, else
 `%LOCALAPPDATA%\larp`).
@@ -78,7 +83,11 @@ in the launcher and remove story-only mods from the load paths before playing mu
   off. A game build that does not know the switch plays them; other layers get nothing.
 - **Graphics and controls**: the layer's own. VI:MP sets none of them: the game plays with what the
   layer's menu (larp's F10) and its settings.ini say, as when it starts by itself. In freeroam without a save game,
-  every start takes the layer's settings.ini files over VI:MP's copy of its data folder. One thing is changed in that copy: VODKA's own
+  each start imports the layer's settings.ini files. For VODKA and Vodka Continued, F10 edits stay in the
+  player's copy. VI:MP remembers the last runner settings per title in `data.settings` beside the player's
+  data folder. Only keys changed or removed in the runner since then override the player's choices.
+  On the first run with an existing profile, the newer file wins for keys present in both files.
+  One thing is changed in that copy: VODKA's own
   "Crowd density" and "Traffic density" sliders (`crowd_density`, `traffic_density`) go to 100 %, because the server
   decides how many people and cars there are (`vimp_npc_dense`, `vimp_traffic_dense`) and a slider at 0 % would empty
   it for that player. The layer's own file is not touched, and a start from your own save plays with it as it is. VI:MP only points the layer

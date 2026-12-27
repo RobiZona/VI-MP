@@ -1813,15 +1813,15 @@ fn log_tail(path: &Path, n: usize) -> Vec<String> {
 /// start would load that save instead of a new game: every start clears the save slots again.
 /// `build` names the layer for people ("larp", "VODKA") in the message for a data folder that is not there yet.
 fn fresh_data(from: &Path, to: &Path, build: &str) -> Result<(), String> {
+    let baseline = matches!(build, "VODKA" | "Vodka Continued").then(|| to.with_extension("settings"));
     let mark = to.with_extension("made");
     if mark.exists() {
         let n = clear_saves(to).map_err(|e| format!("cannot clear the saves in {}: {e}", to.display()))?;
         if n > 0 {
             println!("  cleared {n} autosave(s) from {}", to.display());
         }
-        // The layer's settings are the ones that count: what was changed in its menu since, comes over.
         if from.is_dir() {
-            let n = copy_settings(from, to).map_err(|e| format!("cannot copy the settings from {}: {e}", from.display()))?;
+            let n = copy_settings(from, to, baseline.as_deref()).map_err(|e| format!("cannot copy the settings from {}: {e}", from.display()))?;
             if n > 0 {
                 println!("  took {n} settings file(s) from {}", from.display());
             }
@@ -1862,7 +1862,7 @@ fn fresh_data(from: &Path, to: &Path, build: &str) -> Result<(), String> {
     }
     let mut p = Progress { files: 0, bytes: 0, said: Instant::now() };
     copy(from, to, &mut p).map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
-    copy_settings(from, to).map_err(|e| format!("cannot copy the settings from {}: {e}", from.display()))?;
+    copy_settings(from, to, baseline.as_deref()).map_err(|e| format!("cannot copy the settings from {}: {e}", from.display()))?;
     println!("  copied the game's data: {} files, {} MB", p.files, p.bytes / (1024 * 1024));
     std::fs::write(&mark, from.display().to_string()).map_err(|e| e.to_string())?;
     println!("  made {} (no save game) from {}", to.display(), from.display());
@@ -1906,25 +1906,147 @@ fn full_density(ini: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Copies the layer's settings files (settings.ini, wherever they are under `from`: larp keeps one per title) over
-/// VI:MP's copy of its data folder when they differ, so the game plays with the layer's current settings (its F10
-/// menu, its own launcher). VODKA's own crowd and traffic sliders are left out (`full_density`). Returns how many it
-/// copied.
-fn copy_settings(from: &Path, to: &Path) -> std::io::Result<usize> {
+/// F10 writes to the player's private copy. Apply only changes made in the runner since we last
+/// saw it, by section and key. Keep lines we do not understand, including comments, in place.
+fn merge_vodka_ini(source: &str, last: Option<&str>, local: &str, newer_local: bool) -> String {
+    fn section(line: &str) -> Option<&str> {
+        line.trim().strip_prefix('[')?.strip_suffix(']').map(str::trim)
+    }
+    fn key(line: &str) -> Option<&str> {
+        let line = line.trim();
+        if line.starts_with(['#', ';']) {
+            return None;
+        }
+        let name = line.split_once('=')?.0.trim();
+        (!name.is_empty()).then_some(name)
+    }
+    fn entries(text: &str) -> BTreeMap<(&str, &str), &str> {
+        let mut group = "";
+        let mut fields = BTreeMap::new();
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            if let Some(s) = section(line) {
+                group = s;
+            } else if let Some(k) = key(line) {
+                fields.insert((group, k), line);
+            }
+        }
+        fields
+    }
+    if last == Some(source) || source == local {
+        return local.to_owned();
+    }
+    let old = entries(last.unwrap_or_default());
+    let current = entries(local);
+    let incoming = entries(source);
+    fn value(line: &str) -> &str {
+        line.split_once('=').unwrap().1.trim()
+    }
+    let mut changes = BTreeMap::new();
+    for (&id, &line) in &incoming {
+        let changed = match last {
+            Some(_) => old.get(&id).copied().map(value) != Some(value(line)),
+            None => !newer_local || !current.contains_key(&id),
+        };
+        if changed {
+            changes.insert(id, line);
+        }
+    }
+    let eol = if local.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut additions: BTreeMap<&str, String> = BTreeMap::new();
+    for (&(s, k), line) in &changes {
+        if !current.contains_key(&(s, k)) {
+            let block = additions.entry(s).or_default();
+            block.push_str(line);
+            block.push_str(eol);
+        }
+    }
+    let mut out = String::new();
+    let local = local.strip_prefix('\u{feff}').map_or(local, |rest| {
+        out.push('\u{feff}');
+        rest
+    });
+    let mut group = "";
+    if let Some(block) = additions.remove(group) {
+        out.push_str(&block);
+    }
+    for line in local.split_inclusive('\n') {
+        if let Some(s) = section(line) {
+            group = s;
+            out.push_str(line);
+            if let Some(block) = additions.remove(s) {
+                if !line.ends_with('\n') {
+                    out.push_str(eol);
+                }
+                out.push_str(&block);
+            }
+            continue;
+        }
+        if let Some(k) = key(line) {
+            let id = (group, k);
+            if old.contains_key(&id) && !incoming.contains_key(&id) {
+                continue;
+            }
+            if let Some(replacement) = changes.get(&id) {
+                out.push_str(replacement);
+                out.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    for (s, block) in additions {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push_str(eol);
+        }
+        out.push_str(&format!("[{s}]{eol}{block}"));
+    }
+    out
+}
+
+/// Sync settings.ini for each title. Only Vodka builds keep the last runner file, outside game data.
+fn copy_settings(from: &Path, to: &Path, baseline: Option<&Path>) -> std::io::Result<usize> {
+    fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
     let mut n = 0;
     for e in std::fs::read_dir(from)? {
         let e = e?;
         let name = e.file_name().to_string_lossy().to_string();
         if e.file_type()?.is_dir() {
             if !(name.starts_with("SARC") || name.eq_ignore_ascii_case("temp")) {
-                n += copy_settings(&e.path(), &to.join(&name))?;
+                n += copy_settings(&e.path(), &to.join(&name), baseline.map(|p| p.join(&name)).as_deref())?;
             }
         } else if name.eq_ignore_ascii_case("settings.ini") {
-            let new = full_density(&std::fs::read(e.path())?);
-            if std::fs::read(to.join(&name)).ok().as_deref() != Some(new.as_slice()) {
+            let dest = to.join(&name);
+            let source = std::fs::read(e.path())?;
+            let local = read(&dest)?;
+            let previous = baseline.map(|p| read(&p.join(&name))).transpose()?.flatten();
+            fn text(bytes: &[u8]) -> Option<&str> {
+                std::str::from_utf8(bytes).ok()
+            }
+            let new = match (baseline, text(&source), local.as_deref().and_then(text)) {
+                (Some(_), _, _) if previous.as_ref() == Some(&source) && local.is_some() => {
+                    full_density(local.as_deref().unwrap())
+                }
+                (Some(_), Some(ini), Some(player)) => {
+                    let newer = previous.is_none() && dest.metadata()?.modified()? > e.metadata()?.modified()?;
+                    let merged = merge_vodka_ini(ini, previous.as_deref().and_then(text), player, newer);
+                    full_density(merged.as_bytes())
+                }
+                _ => full_density(&source),
+            };
+            if local.as_deref() != Some(new.as_slice()) {
                 std::fs::create_dir_all(to)?;
-                std::fs::write(to.join(&name), new)?;
+                std::fs::write(dest, new)?;
                 n += 1;
+            }
+            if let Some(dir) = baseline.filter(|_| previous.as_deref() != Some(source.as_slice())) {
+                std::fs::create_dir_all(dir)?;
+                std::fs::write(dir.join(&name), source)?;
             }
         }
     }
@@ -2897,6 +3019,51 @@ mod tests {
     }
 
     #[test]
+    fn vodka_migrates_existing_f10_preferences_by_section() {
+        let own = "[picture]\nmenu_scale = 75%\n[controller]\nmode = auto\n";
+        let local = "\u{feff}[picture]\r\n; F10\r\nmenu_scale = default\r\npanel_position = top-right\r\npanel_scale = 75%\r\nmode = low\r\n";
+        let expected = local.replace("menu_scale = default", "menu_scale = 75%") + "[controller]\r\nmode = auto\r\n";
+        assert_eq!(merge_vodka_ini(own, None, local, false), expected);
+        assert_eq!(merge_vodka_ini(own, None, local, true), local.to_owned() + "[controller]\r\nmode = auto\r\n");
+    }
+
+    #[test]
+    fn vodka_keeps_f10_edits_and_imports_new_runner_choices() {
+        let root = std::env::temp_dir().join(format!("vimp-f10-{}-{}", std::process::id(), now_ms()));
+        let from = root.join("runner");
+        let file = |dir: &Path| dir.join("ID").join("settings.ini");
+        std::fs::create_dir_all(from.join("ID")).unwrap();
+        for build in ["VODKA", "Vodka Continued"] {
+            let to = root.join(build).join("data");
+            let initial = "[picture]\npanel_position = top-left\nmenu_scale = default\ntraffic_density = 35%\n";
+            std::fs::write(file(&from), initial).unwrap();
+            fresh_data(&from, &to, build).unwrap();
+            let f10 = "[picture]\npanel_position = top-right\npanel_scale = 75%\ntraffic_density = 5%\n";
+            std::fs::write(file(&to), f10).unwrap();
+            fresh_data(&from, &to, build).unwrap();
+            let kept = f10.replace(" = 5%", " = 100%");
+            assert_eq!(std::fs::read_to_string(file(&to)).unwrap(), kept);
+            let updated = initial.replace("default", "75%") + "perf_overlay = full\n";
+            std::fs::write(file(&from), &updated).unwrap();
+            for _ in 0..2 {
+                fresh_data(&from, &to, build).unwrap();
+                let result = std::fs::read_to_string(file(&to)).unwrap();
+                assert!(result.contains("panel_position = top-right\npanel_scale = 75%"));
+                assert!(result.contains("perf_overlay = full"));
+                assert!(result.contains("menu_scale = 75%"));
+                assert!(result.contains("traffic_density = 100%"));
+                assert_eq!(std::fs::read_to_string(file(&from)).unwrap(), updated);
+            }
+            std::fs::write(file(&from), updated.replace("top-left", "bottom-right").replace("perf_overlay = full\n", "")).unwrap();
+            fresh_data(&from, &to, build).unwrap();
+            let result = std::fs::read_to_string(file(&to)).unwrap();
+            assert!(result.contains("panel_position = bottom-right"));
+            assert!(!result.contains("perf_overlay"));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn vodkas_density_sliders_do_not_empty_a_server() {
         let own = b"crowd_density = 0%\r\nresolution = 1080p\r\ntraffic_density=35 %\r\nname = \xff\r\n";
         let ours = b"crowd_density = 100%\r\nresolution = 1080p\r\ntraffic_density= 100%\r\nname = \xff\r\n";
@@ -2915,7 +3082,7 @@ mod tests {
             fresh_data(&from, &to, "VODKA").unwrap();
             assert_eq!(std::fs::read(to.join("ID").join("settings.ini")).unwrap(), ours);
         }
-        assert_eq!(copy_settings(&from, &to).unwrap(), 0);
+        assert_eq!(copy_settings(&from, &to, Some(&to.with_extension("settings"))).unwrap(), 0);
         assert_eq!(std::fs::read(from.join("ID").join("settings.ini")).unwrap(), own);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2953,7 +3120,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(to.join("ID").join("settings.ini")).unwrap(), "resolution = 1080p");
         assert_eq!(std::fs::read_to_string(to.join("settings.ini")).unwrap(), "s2");
         assert_eq!(std::fs::read_to_string(slots(&to).join("Player~bb")).unwrap(), "profile");
-        assert_eq!(copy_settings(&from, &to).unwrap(), 0);
+        assert_eq!(copy_settings(&from, &to, None).unwrap(), 0);
         // larp's own data keeps its saves.
         assert!(slots(&from).join("SARC0001~aa").is_dir());
         assert_eq!(clear_saves(&to).unwrap(), 0);

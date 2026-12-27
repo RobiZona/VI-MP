@@ -525,23 +525,15 @@ WebView2 cannot render off-screen the way CEF's OSR does, so:
    cursor); held back: 312 raw report(s) through GetRawInputData, ...`).
    A key or button the page has down is let go for it when its release goes elsewhere: another program came to the front
    (Alt+Tab), or the mouse button came up outside a windowed game.
-5. The cursor is Windows' own: the player's arrow, at its size, moved by Windows whatever the game's frame rate. A game
-   that steers the camera hides it and clips it to the middle of the window; while a page holds the cursor (with or
-   without `SetNuiFocusKeepInput`) vimp.dll lifts that and shows the arrow (`client/syscursor.h`), and keeps what the
-   game asks of it meanwhile through `SetCursor`, `ShowCursor`, `SetCursorPos` and `ClipCursor` (the imports of the
-   game's and the layer's modules, as for the raw mouse above) until the page lets go. The camera reads raw input, so it
-   is not affected. In a window the cursor can leave the game; in a game that fills its monitor it stays on it.
-   vimp.log says which module it was taken from (`cursor: a page with the cursor gets Windows' own from vodka.exe ...`).
-   Where Windows' cursor stays hidden all the same (a game that hides it another way),
-   VI:MP draws an arrow of its own that the raw mouse moves: in the game's frame with the pages, or in a small layered
-   window in the overlay. A game that reads the mouse on a thread of its own (a raw-input window, as VODKA's mouse
-   look does; its SDL 3 only reads pads) leaves its window without `WM_INPUT`: the steps then come from a low-level
-   mouse hook, set only while VI:MP's own cursor is the page's. If the hook fails, the client logs the
-   Windows error and process USER object count, retries after two seconds and uses window motion where
-   available. Error 1158 means the process exhausted its Window Manager handle allowance.
-   In automatic mode a moving Windows pointer takes over again after Alt+Tab. If the game holds it
-   at the centre during sustained raw movement, the page uses relative motion instead. Reopening
-   the same resource restores its last cursor position within the current window bounds.
+5. In this build both resource pages and the in-game launcher use the relative cursor. An in-game
+   page keeps its own position even if the game briefly restores the Windows pointer at the centre.
+   The launcher and the last focused resource remember separate positions. The cursor is drawn
+   in the game's frame or, in overlay mode, in a small layered window. Mouse steps come from
+   raw input. When the game reads it on another thread, VI:MP uses the low-level mouse hook
+   while the page is active. If that fails it tries window motion where available.
+   A page that takes both keyboard and cursor with keep-input off yields the configured menu
+   function key (F2 by default) to the launcher. Press it again to return to the resource.
+   A keyboard-only field keeps the key. Printable menu bindings remain available for typing.
 6. Display scaling (Windows at 125%, 150%, 200%...): the page and its picture are sized in real pixels of the
    game's client area. A game that is not per-monitor DPI aware gets its mouse messages and its client area in
    logical pixels (the real ones over the scale), so vimp.dll carries each mouse point from the game window's own

@@ -743,6 +743,12 @@ void frame(uint64_t now) {
             o.due = false;
             o.apply();
         }
+    // A modal resource consumes the key before onKey. Leave media permission prompts to mediaFrame.
+    nuisurf::setPageMenuKey(g_menuKey);
+    if (nuisurf::takePageMenuKey() && !g_open && !g_closingKey && !ui::g_typing && !ui::g_consoleOpen &&
+        launcherpage::state() == launcherpage::State::Closed && nui::keyboardTaken() && gameInFront() &&
+        !nui::media().asking(now).id && !lobby::g_wantMenu)
+        openLauncher(now);
     if (lobby::g_wantMenu) {
         lobby::g_wantMenu = false;
         if (!g_open && !ui::g_typing && !ui::g_consoleOpen) openLauncher(now);

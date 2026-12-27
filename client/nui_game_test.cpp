@@ -381,6 +381,13 @@ int main() {
     mouseTo(100, 100);
     settle();
     g_got.clear();
+    setPageMenuKey(VK_F2);
+    key(VK_F2, true);
+    key(VK_F2, true);  // auto-repeat
+    key(VK_F2, false);
+    settle();
+    expect(takePageMenuKey() && !takePageMenuKey(), "F2 over a modal page requests the launcher once");
+    expect(!count(EV_KEY_DOWN,VK_F2) && !count(EV_KEY_UP,VK_F2), "F2 stays out of the resource");
     key('W', true);
     expect(comes(EV_KEY_DOWN, 'W'), "a key held in the resource's page");
     showLauncher(true, VK_F2);

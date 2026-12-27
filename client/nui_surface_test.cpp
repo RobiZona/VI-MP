@@ -473,6 +473,43 @@ int main() {
         check(!page.acquire("creator",c,mode) && !mode.usedFallback, "different menu starts fresh");
     }
     {
+        const Focus modal{true,true,false};
+        check(pageMenuKey(modal, VK_F2, VK_F2) && pageMenuKey(modal, VK_F12, VK_F12),
+              "a focused resource can yield its function key to the launcher");
+        check(!pageMenuKey(modal, VK_F2, VK_F12) && !pageMenuKey(modal, 'T', 'T') &&
+              !pageMenuKey({true,false,false}, VK_F2, VK_F2) && !pageMenuKey({true,true,true}, VK_F2, VK_F2) &&
+              !pageMenuKey({false,true,false}, VK_F2, VK_F2), "leave other bindings, typing and gameplay alone");
+        check(route(WM_MOUSEWHEEL, 0, modal, false) == Route::Take &&
+              route(WM_MOUSEHWHEEL, 0, modal, false) == Route::Take, "both wheel axes reach the focused page");
+
+        Cursor c;
+        c.size(2560,1440);
+        CursorMode mode;
+        PageCursor active, parked;
+        active.acquire("resource", c, mode);
+        mode.update(c, kPageCursorMode, false, true);
+        c.step(1051,-8);
+        bool stable = true;
+        for (int i=0; i<100; ++i) {
+            mode.observePointer(c,1280,720);
+            mode.update(c,kPageCursorMode,true,false);
+            c.absolute(1280,720);  // the game warps the visible Windows pointer before a click
+            stable &= c.x==2331 && c.y==712;
+            active.release(c, mode);
+            std::swap(active, parked);
+            const bool resumed = active.acquire("launcher", c, mode);
+            mode.update(c,kPageCursorMode,false,!resumed);
+            if (!i) c.step(-922,-66);
+            stable &= c.x==358 && c.y==654;
+            active.release(c, mode);
+            std::swap(active, parked);
+            const bool back = active.acquire("resource", c, mode);
+            mode.update(c,kPageCursorMode,true,!back);
+            stable &= back && c.x==2331 && c.y==712;
+        }
+        check(stable, "100 pointer warps and launcher round trips preserve both cursors");
+    }
+    {
         const Focus menu{true,true,false}, keep{true,true,true}, gameplay{};
         check(!consumeRaw(true,menu,true), "pass filtered WM_INPUT to the window");
         check(consumeRaw(true,menu,false), "unfiltered game mouse remains blocked");

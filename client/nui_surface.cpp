@@ -47,7 +47,9 @@ std::atomic<bool> g_stop{false}, g_threadDone{false}, g_relative{false}, g_faile
 std::atomic<bool> g_drawInFrame{true};  // setDrawInFrame
 std::atomic<bool> g_want{false};       // a page is open and the game's window is there (the pages' thread says)
 std::atomic<bool> g_drawCursor{false}; // our cursor is to be drawn (a page holds the cursor, the game hides Windows')
-std::atomic<int> g_cursorMode{0};  // setCursorMode
+std::atomic<int> g_cursorMode{kPageCursorMode};  // also before the first resource starts
+std::atomic<int> g_pageMenuKey{0};
+std::atomic<bool> g_pageMenuPressed{false};
 std::atomic<int> g_consoleKey{0};  // setConsoleKeys
 std::atomic<bool> g_consoleOpen{false};
 std::atomic<int> g_inHook{0};
@@ -345,6 +347,14 @@ void onMessage(MSG& m) {
     }
     if (isKeyMsg(m.message)) {
         const UINT vk = static_cast<UINT>(m.wParam) & 0xFF;
+        if (g_sendTo == static_cast<int>(Source::Pages) && (m.message == WM_KEYDOWN || m.message == WM_KEYUP) &&
+            pageMenuKey(f, vk, g_pageMenuKey.load(std::memory_order_relaxed)) && !g_heldKey[vk] &&
+            m.hwnd && m.hwnd == g_game.load(std::memory_order_relaxed) && m.hwnd == GetForegroundWindow()) {
+            if (m.message == WM_KEYDOWN && !(m.lParam & (1LL << 30)))
+                g_pageMenuPressed.store(true, std::memory_order_release);
+            m.message = WM_NULL;
+            return;
+        }
         const Route r = route(m.message, m.wParam, f, g_heldKey[vk]);
         const bool down = m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN;
         if (r == Route::Pass) {
@@ -1297,7 +1307,13 @@ bool launcherLost(std::string& why) {
     return true;
 }
 
-void setCursorMode(int mode) { g_cursorMode.store(mode, std::memory_order_relaxed); }
+void setPageMenuKey(int key) { g_pageMenuKey.store(key, std::memory_order_relaxed); }
+bool takePageMenuKey() { return g_pageMenuPressed.exchange(false, std::memory_order_acq_rel); }
+
+void setCursorMode(int mode) {
+    g_cursorMode.store(mode, std::memory_order_relaxed);
+    if (mode == 2) say("in-game pages: relative cursor for resources and launcher");
+}
 
 void setConsoleKeys(int key, bool open) {
     g_consoleKey.store(key, std::memory_order_relaxed);

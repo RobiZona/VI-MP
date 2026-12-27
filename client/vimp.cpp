@@ -12307,9 +12307,9 @@ void scriptMain() {
         env.nuiHost = iniString("nui_host", "");
         // In-game pages, always on (no vimp.ini switch): drawn into the game's own frame (a Present hook, nui_frame.h),
         // the game keeps the foreground (nui_surface.h). It falls back by itself, frame -> overlay -> window, and
-        // vimp.log says why. The cursor is chosen by itself too (auto).
+        // vimp.log says why. Keep the same relative cursor even if the game briefly shows Windows' pointer.
         env.nuiIngame = true;
-        env.nuiCursor = 0;
+        env.nuiCursor = nuisurf::kPageCursorMode;
         env.nuiFrame = true;
         env.devtoolsOff = nuiDevtoolsOff;
         env.pauseMenu = []() { return pausekeep::menuUp(); };

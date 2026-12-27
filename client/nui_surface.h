@@ -113,6 +113,13 @@ struct Focus {
     bool kb = false, cursor = false, keep = false;  // SetNuiFocus(kb, cursor), SetNuiFocusKeepInput(keep)
 };
 
+constexpr int kPageCursorMode = 2;  // the in-frame cursor for both resources and the launcher
+
+// Only reserve a function key. A printable menu binding must still work in text fields.
+inline bool pageMenuKey(const Focus& f, UINT key, int binding) {
+    return f.kb && f.cursor && !f.keep && key >= VK_F1 && key <= VK_F24 && static_cast<int>(key) == binding;
+}
+
 enum class Route {
     Pass,      // the game gets it, the page does not
     Forward,   // the page gets it, and the game too
@@ -430,6 +437,9 @@ void showLauncher(bool on, int closeKey = 0);
 bool launcherShown();
 // closeKey was pressed since the last call.
 bool takeLauncherKey();
+// Open from a focused resource on the game thread, never in the window hook.
+void setPageMenuKey(int key);
+bool takePageMenuKey();
 // The launcher's picture is gone (its program ended): showLauncher(false) is due. Once for each time.
 bool launcherLost(std::string& why);
 void setFocus(const Focus& f, const std::string& page = {});

@@ -113,6 +113,20 @@ struct Focus {
     bool kb = false, cursor = false, keep = false;  // SetNuiFocus(kb, cursor), SetNuiFocusKeepInput(keep)
 };
 
+enum class Route {
+    Pass,      // the game gets it, the page does not
+    Forward,   // the page gets it, and the game too
+    Take,      // the page gets it, the game does not
+    Drop,      // nobody (a dead key's half: the character that follows carries it)
+};
+
+inline bool isKeyMsg(UINT m) { return m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP; }
+inline bool isCharMsg(UINT m) { return m == WM_CHAR || m == WM_SYSCHAR || m == WM_DEADCHAR || m == WM_SYSDEADCHAR; }
+inline bool isMouseMsg(UINT m) {
+    return (m >= WM_MOUSEMOVE && m <= WM_MBUTTONDBLCLK) || m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL ||
+           (m >= WM_XBUTTONDOWN && m <= WM_XBUTTONDBLCLK);
+}
+
 // The page already receives its own scroll events. Only count vertical wheel
 // messages addressed to the game while the page cursor is off.
 struct MouseWheel {
@@ -127,20 +141,6 @@ struct MouseWheel {
         return delta;
     }
 };
-
-enum class Route {
-    Pass,      // the game gets it, the page does not
-    Forward,   // the page gets it, and the game too
-    Take,      // the page gets it, the game does not
-    Drop,      // nobody (a dead key's half: the character that follows carries it)
-};
-
-inline bool isKeyMsg(UINT m) { return m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP; }
-inline bool isCharMsg(UINT m) { return m == WM_CHAR || m == WM_SYSCHAR || m == WM_DEADCHAR || m == WM_SYSDEADCHAR; }
-inline bool isMouseMsg(UINT m) {
-    return (m >= WM_MOUSEMOVE && m <= WM_MBUTTONDBLCLK) || m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL ||
-           (m >= WM_XBUTTONDOWN && m <= WM_XBUTTONDBLCLK);
-}
 
 // The window's own frame. A press on the title bar, a border or a frame button makes Windows run a message loop of its
 // own on the window's thread (move, size, menu) that ends with the button's release. A message hook sees that release

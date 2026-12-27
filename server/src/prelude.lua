@@ -1858,6 +1858,7 @@ if not IS_SERVER then
 	-- while the game has the keyboard. DisableRawKeyThisFrame hides a key from the IsRawKey* functions until the next
 	-- frame (the game still gets it) and says whether it is down; the IsDisabledRawKey* functions still see it.
 	local function rawKey(vk, ask, disabled) return host.raw_key(math.tointeger(tonumber(vk)) or 0, ask, disabled) end
+	function GetRawMouseWheelDelta() return host.wheel_delta() end
 	function IsRawKeyDown(vk) return rawKey(vk, 0, false) end
 	function IsRawKeyPressed(vk) return rawKey(vk, 1, false) end
 	function IsRawKeyReleased(vk) return rawKey(vk, 2, false) end

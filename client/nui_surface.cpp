@@ -62,6 +62,7 @@ std::atomic<HWND> g_game{nullptr};
 HANDLE g_thread = nullptr;
 
 SRWLOCK g_lock = SRWLOCK_INIT;  // guards what follows
+MouseWheel g_wheel;
 keyheld::Movement g_movement;
 struct Pending {
     std::string section, frameEvent;
@@ -395,6 +396,13 @@ void onMessage(MSG& m) {
         return;
     }
     if (!isMouseMsg(m.message)) return;
+    if (m.message == WM_MOUSEWHEEL && !f.cursor) {
+        const bool game = g_sendTo == static_cast<int>(Source::Pages) && m.hwnd &&
+            m.hwnd == g_game.load(std::memory_order_relaxed) && m.hwnd == GetForegroundWindow();
+        Locked l;
+        g_wheel.message(m.message, m.wParam, f, game);
+        return;  // Observe only. The game still gets its message.
+    }
     const bool up = isButtonUp(m.message);
     const uint8_t button = (isButtonDown(m.message) || up) ? buttonOf(m.message, m.wParam) : 0;
     const bool heldUp = up && g_heldButton[button];
@@ -1219,6 +1227,11 @@ void start() {
     }
 }
 
+double sampleWheel(bool focused) {
+    Locked l;
+    return g_wheel.sample(focused);
+}
+
 keyheld::MotionFrame sampleMovement(unsigned bindings) {
     Locked l;
     return g_movement.sample(bindings, GetTickCount());
@@ -1237,6 +1250,7 @@ void applyFocus(const Focus& f, const std::string& page) {
     Locked l;
     if (previousKeyboard != f.kb) g_movement.clear(GetTickCount());
     const bool held = g_cursorFocus.load(std::memory_order_relaxed);
+    if (previousKeyboard != f.kb || held != f.cursor) g_wheel = {};
     if (held && !f.cursor) g_pageCursor.release(g_cur, g_mode, syscursor::held());
     if (f.cursor && (!held || page != g_pageCursor.owner)) {
         g_resuming = g_pageCursor.acquire(page, g_cur, g_mode);

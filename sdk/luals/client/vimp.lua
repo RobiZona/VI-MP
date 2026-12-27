@@ -256,6 +256,11 @@ function GetPlayerOutfitRefsState() end
 ---@return integer #Player's server ID, or 0 if invalid.
 function GetPlayerServerId(playerIndex) end
 
+--- Reads the vertical mouse wheel without opening a NUI cursor.
+--- Requires in-game input routing. Returns zero while the game lacks focus, the keyboard is taken or a NUI cursor is active. Repeated reads return the same value. Does not block game controls.
+---@return number #Net vertical wheel notches this tick, positive up and negative down. Can be fractional.
+function GetRawMouseWheelDelta() end
+
 --- Compatibility stub returning -1 (gameplay camera active).
 ---@return integer #Currently returns -1.
 function GetRenderingCam() end

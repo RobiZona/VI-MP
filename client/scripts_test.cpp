@@ -724,6 +724,7 @@ int voiceApiTest() {
         assert(MumbleDoesChannelExist(12) and MumbleDoesChannelExist(0) and not MumbleDoesChannelExist(-1))
         assert(not MumbleDoesChannelExist('x') and MumbleCreateChannel(5) == nil)
         -- The raw keys answer booleans, and false for a key out of range (the test's keyboard is not read for them).
+        assert(GetRawMouseWheelDelta() == 0 and GetRawMouseWheelDelta() == 0)
         assert(type(IsRawKeyDown(0x45)) == 'boolean' and type(IsDisabledRawKeyUp(0x45)) == 'boolean')
         -- The test host has no pad or foreground game window.
         assert(type(GetGamepadAxes) == 'function' and GetGamepadAxes() == nil and GetGamepadButtons() == nil)

@@ -5129,6 +5129,17 @@
       "example": "RegisterCommand('+radio', function() print('down') end)\nRegisterCommand('-radio', function() print('up') end)\nRegisterKeyMapping('+radio', 'Radio PTT', 'keyboard', 'LMENU')"
     },
     {
+      "name": "GetRawMouseWheelDelta",
+      "category": "Input & Keymaps",
+      "side": "client",
+      "origin": "vimp",
+      "params": [],
+      "returns": [{"name": "delta", "type": "number", "desc": "Net vertical wheel notches this tick, positive up and negative down. Can be fractional."}],
+      "summary": "Reads the vertical mouse wheel without opening a NUI cursor.",
+      "notes": "Requires in-game input routing. Returns zero while the game lacks focus, the keyboard is taken or a NUI cursor is active. Repeated reads return the same value. Does not block game controls.",
+      "example": "local notches = GetRawMouseWheelDelta()"
+    },
+    {
       "name": "RegisterRawKeymap",
       "category": "Input & Keymaps",
       "side": "client",

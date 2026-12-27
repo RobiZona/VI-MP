@@ -113,6 +113,21 @@ struct Focus {
     bool kb = false, cursor = false, keep = false;  // SetNuiFocus(kb, cursor), SetNuiFocusKeepInput(keep)
 };
 
+// The page already receives its own scroll events. Only count vertical wheel
+// messages addressed to the game while the page cursor is off.
+struct MouseWheel {
+    double pending = 0;
+    void message(UINT msg, WPARAM wp, const Focus& f, bool game) {
+        if (game && msg == WM_MOUSEWHEEL && !f.cursor && (!f.kb || f.keep))
+            pending += static_cast<double>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+    }
+    double sample(bool focused) {
+        const double delta = focused ? pending : 0;
+        pending = 0;
+        return delta;
+    }
+};
+
 enum class Route {
     Pass,      // the game gets it, the page does not
     Forward,   // the page gets it, and the game too
@@ -433,6 +448,7 @@ bool takeLauncherKey();
 // The launcher's picture is gone (its program ended): showLauncher(false) is due. Once for each time.
 bool launcherLost(std::string& why);
 void setFocus(const Focus& f, const std::string& page = {});
+double sampleWheel(bool focused);
 keyheld::MotionFrame sampleMovement(unsigned bindings);
 // The cursor: 0 auto (Windows' cursor while the game shows it, else ours on the raw mouse), 1 always
 // Windows' cursor, 2 always ours.

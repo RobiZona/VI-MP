@@ -7,11 +7,11 @@ For server-side and client-side APIs, events, commands, and configuration, see [
 
 ## Overview
 
-VI:MP exposes **6,829** GTA VI game natives (build `1.0.2.1`) to client Lua scripts, plus **302** FiveM-compatible & VI:MP scripting API functions and **25** built-in events:
+VI:MP exposes **6,829** GTA VI game natives (build `1.0.2.1`) to client Lua scripts, plus **334** FiveM-compatible & VI:MP scripting API functions and **25** built-in events:
 
 | Category | Count | Notes |
 |---|---:|---|
-| CFX / VI:MP scripting API | 302 | Server, client, and shared framework functions (`prelude.lua` / `prelude_compat.lua`) |
+| CFX / VI:MP scripting API | 334 | Server, client, and shared framework functions (`prelude.lua` / `prelude_compat.lua`) |
 | Built-in events | 25 | Server & client lifecycle, player, combat, entity, and NUI events |
 | Confirmed GTA VI natives | 1,558 | Reviewed names exposed in FiveM PascalCase (`GET_ENTITY_COORDS` -> `GetEntityCoords`), including 63 named by VI:MP |
 | Community-named GTA VI natives | 360 | Names from community databases, brought by contributors (both credited below); not tested in game. Also callable as `N_0x<hash>` |
@@ -53,11 +53,14 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `PlayerId` | Returns the local player's client-side player index. |
 | `IsPlayerDead` | Checks whether the local player is dead. |
 | `VimpIsLoadingScreenShown` | Whether the server's loading screen page still covers the game. |
+| `SetGameInterfaceOption` | Holds one option of the player's own Interface settings while the resource runs. |
 | `CreateVehicle` | Spawns a GTA VI vehicle asynchronously and yields the script thread until ready. |
 | `GiveWeaponToPed` | Adds a GTA VI weapon item to the local player's inventory. |
 | `RemoveWeaponFromPed` | Takes a GTA VI weapon item out of the local player's inventory. |
 | `DrawPedWeapon` | Puts a weapon the local player carries in the hand, by the inventory item itself. |
 | `RemoveAllPedWeapons` | Takes every GTA VI weapon item but the hands out of the local player's inventory. |
+| `GetLabelText` | Reads one of the game's own texts. |
+| `GetStreetNameFromHashKey` | Gives the name of a street from its code. |
 | `SetPlayerActionLabelText` | Sets a literal UTF-8 label on a 3D interaction prompt. |
 | `GetPlayerActionInput` | Reads the two input ids of a 3D interaction prompt. |
 | `SetPlayerActionInput` | Changes the key a 3D interaction prompt answers to. |
@@ -84,6 +87,7 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `SetVehicleNumberPlateText` | Sets a locally controlled vehicle's plate or pins the text from a server resource. |
 | `GetVehicleTuning` | Reads the vehicle's fitted parts and available tuning options. |
 | `GetVehicleTuningSlot` | Reads one tuning slot without enumerating its options. |
+| `GetVehicleTuningKit` | Reads a vehicle's mod kit and preset, and no parts. |
 | `SetVehicleTuningPart` | Requests a change to one vehicle tuning slot. |
 | `GetTuningPartSlot` | Finds the slot a tuning item fits in, without a vehicle. |
 | `CaptureVehicleTuning` | Captures settled equipment for RestoreVehicleTuning. |
@@ -91,6 +95,20 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `ReleaseVehicleTuning` | Frees a tuning capture without changing the vehicle. |
 | `GetVehicleSignText` | Reads the number on a police car. |
 | `SetVehicleSignText` | Writes the number on a police car: roof, sides and plate. |
+| `UseParticleFxAsset` | Names the asset the next particle effect comes from. |
+| `UseParticleFxAssetNextCall` | Names the asset the next particle effect comes from. |
+| `StartParticleFxLoopedAtCoord` | Starts a looped particle effect at a place, in this game only. |
+| `StartParticleFxLoopedOnEntity` | Starts a looped particle effect on an entity, in this game only. |
+| `StartParticleFxLoopedOnEntityBone` | Starts a looped particle effect on a bone of an entity, in this game only. |
+| `StartParticleFxNonLoopedAtCoord` | Plays a particle effect once at a place, in this game only. |
+| `StartParticleFxNonLoopedOnEntity` | Plays a particle effect once on an entity, in this game only. |
+| `StartParticleFxNonLoopedOnEntityBone` | Plays a particle effect once on a bone of an entity, in this game only. |
+| `StartNetworkedParticleFxLoopedAtCoord` | Starts a looped particle effect at a place, for everyone near. |
+| `StartNetworkedParticleFxLoopedOnEntity` | Starts a looped particle effect on an entity, for everyone near. |
+| `StartNetworkedParticleFxLoopedOnEntityBone` | Starts a looped particle effect on a bone of an entity, for everyone near. |
+| `StartNetworkedParticleFxNonLoopedAtCoord` | Plays a particle effect once at a place, for everyone near. |
+| `StartNetworkedParticleFxNonLoopedOnEntity` | Plays a particle effect once on an entity, for everyone near. |
+| `StartNetworkedParticleFxNonLoopedOnEntityBone` | Plays a particle effect once on a bone of an entity, for everyone near. |
 | `GetVehicleDrivetrain` | Reads a vehicle's engine and gearbox. |
 | `GetVehicleCurrentGear` | Reads the gear a vehicle is in. |
 | `GetVehicleNextGear` | Reads the gear a vehicle is changing to. |
@@ -117,6 +135,8 @@ Where GTA VI differs from GTA V (async spawning, 64-bit model keys, inventory we
 | `GetVimpPageTextureInfo` | Describes what SetVimpPageTexture is doing: pictures, copies, the kept texture and why a copy was skipped. |
 | `GetVimpPageTextureCopies` | Counts the page pictures copied into game textures, so a script can tell the page really shows. |
 | `SetControlNormal` | Partial wrapper supporting control 249 (INPUT_PUSH_TO_TALK) for voice resources such as pma-voice. |
+| `DisableControlAction` | Turns one of the game's actions off for this frame, with its prompt. |
+| `GetRawMouseWheelDelta` | Reads the vertical mouse wheel without opening a NUI cursor. |
 | `GetGamepadAxes` | Reads the two controller sticks in the range -1 to 1. |
 | `GetVimpMovementInput` | Reads a movement key and short taps that would otherwise fall between client script ticks. |
 | `IsVimp` | VI:MP extension: reliably detects that a resource is running on VI:MP. |
